@@ -10,15 +10,20 @@ metadata:
   namespace: monitoring
 spec:
   groups:
-    - name: node.rules
-      rules:
-        - expr: topk(1, max(label_replace(kube_pod_info{job="kube-state-metrics",node!=""}, "pod", "$1", "pod", "(.*)")) by(cluster,node,namespace,pod)) by(cluster,namespace,pod)
-          record: 'node_namespace_pod:kube_pod_info:'
-        - expr: count(label_replace(node_cpu_seconds_total{mode="idle",job="node-exporter",namespace="monitoring"}, "node", "$1", "instance", "(.+)")) by(cluster,node)
-          record: node:node_num_cpu:sum
-        - expr: sum(node_memory_MemAvailable_bytes{job="node-exporter"} or (((node_memory_Buffers_bytes{job="node-exporter"} + node_memory_Cached_bytes{job="node-exporter"}) + node_memory_MemFree_bytes{job="node-exporter"}) + node_memory_Slab_bytes{job="node-exporter"})) by(cluster)
-          record: :node_memory_MemAvailable_bytes:sum
-        - expr: avg(sum(rate(node_cpu_seconds_total{mode!="idle",mode!="iowait",mode!="steal",job="node-exporter"}[5m])) without(mode)) by(cluster,node)
-          record: node:node_cpu_utilization:ratio_rate5m
-        - expr: avg(node:node_cpu_utilization:ratio_rate5m) by(cluster)
-          record: cluster:node_cpu:ratio_rate5m
+  - name: node.rules
+    rules:
+    - expr: topk(1, max(label_replace(kube_pod_info{job="kube-state-metrics",node!=""},
+        "pod", "$1", "pod", "(.*)")) by(cluster,node,namespace,pod)) by(cluster,namespace,pod)
+      record: 'node_namespace_pod:kube_pod_info:'
+    - expr: count(label_replace(node_cpu_seconds_total{mode="idle",job="node-exporter",namespace="monitoring"},
+        "node", "$1", "instance", "(.+)")) by(cluster,node)
+      record: node:node_num_cpu:sum
+    - expr: sum(node_memory_MemAvailable_bytes{job="node-exporter"} or (((node_memory_Buffers_bytes{job="node-exporter"}
+        + node_memory_Cached_bytes{job="node-exporter"}) + node_memory_MemFree_bytes{job="node-exporter"})
+        + node_memory_Slab_bytes{job="node-exporter"})) by(cluster)
+      record: :node_memory_MemAvailable_bytes:sum
+    - expr: avg(sum(rate(node_cpu_seconds_total{mode!="idle",mode!="iowait",mode!="steal",job="node-exporter"}[5m]))
+        without(mode)) by(cluster,node)
+      record: node:node_cpu_utilization:ratio_rate5m
+    - expr: avg(node:node_cpu_utilization:ratio_rate5m) by(cluster)
+      record: cluster:node_cpu:ratio_rate5m

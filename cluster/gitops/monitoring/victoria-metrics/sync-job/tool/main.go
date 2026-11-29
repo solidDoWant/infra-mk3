@@ -31,7 +31,7 @@ import (
 	"sort"
 	"strings"
 
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 )
 
 const (
@@ -415,9 +415,12 @@ func writeYAML(path, header string, obj *yaml.Node) error {
 	var b bytes.Buffer
 	b.WriteString(header)
 	b.WriteString("---\n")
-	enc := yaml.NewEncoder(&b)
-	enc.SetIndent(2)
-	if err := enc.Encode(obj); err != nil {
+	enc, err := yaml.NewDumper(&b)
+	if err != nil {
+		return fmt.Errorf("create YAML encoder: %w", err)
+	}
+
+	if err := enc.Dump(obj); err != nil {
 		return fmt.Errorf("encode YAML: %w", err)
 	}
 
