@@ -42,7 +42,7 @@ spec:
           app:
             image:
               repository: harbor.${SECRET_PUBLIC_DOMAIN_NAME}/tug2/discord-bot
-              tag: 0.0.26@sha256:db553968f3aa1f5c149e0f391fe60c26c528d7372c8d542c9cc5608a52f78957
+              tag: 0.0.27@sha256:3a1d4d9b6ee0721c22f1d33f0b4dd8a7a145f782ed378c29501523376eab212a
             env:
               # Claude Sonnet 5.5 at medium effort (the bot's default is Claude Haiku 5.5 at low): Haiku
               # often ignored the reply rules (how to write names, no tool names or internals, no
@@ -66,7 +66,8 @@ spec:
                     "public_stats_api_url": "https://insurgency-stats.${SECRET_PUBLIC_DOMAIN_NAME}/main",
                     "query_address": "insurgency-server.tug2.svc.cluster.local:27000",
                     "stats_db_schema": "public",
-                    "loadout_db_schema": "public"
+                    "loadout_db_schema": "public",
+                    "loadout_codes": true
                   },
                   {
                     "name": "test",
@@ -75,7 +76,8 @@ spec:
                     "public_stats_api_url": "https://insurgency-stats.${SECRET_PUBLIC_DOMAIN_NAME}/test",
                     "query_address": "insurgency-server.tug2.svc.cluster.local:27001",
                     "stats_db_schema": "insurgency-test",
-                    "loadout_db_schema": "insurgency-test"
+                    "loadout_db_schema": "insurgency-test",
+                    "loadout_codes": true
                   }
                 ]
               # The model can read every text/announcement channel where the bot has
