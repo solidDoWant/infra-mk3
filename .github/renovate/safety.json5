@@ -196,5 +196,10 @@
       matchPackageNames: ["registry.k8s.io/sig-storage/csi-resizer"],
       allowedVersions: "/^v2\\.[0-2]\\./",
     },
+    {
+      description: "Without these, a major Go module bump only edits go.mod, so the code still imports the old path and stops building (#684, #782)",
+      matchManagers: ["gomod"],
+      postUpdateOptions: ["gomodTidy", "gomodUpdateImportPaths"],
+    },
   ],
 }
