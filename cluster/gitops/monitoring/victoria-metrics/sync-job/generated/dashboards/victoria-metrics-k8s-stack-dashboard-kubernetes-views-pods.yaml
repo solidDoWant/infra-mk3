@@ -772,7 +772,7 @@ spec:
                 "type": "prometheus",
                 "uid": "${datasource}"
               },
-              "expr": "sum(rate(container_cpu_usage_seconds_total{namespace=\"$namespace\",pod=~\"$pod\",image!=\"\",cluster=~\"$cluster\"}[$__rate_interval])) by(cluster) / sum(kube_pod_container_resource_requests{namespace=\"$namespace\",pod=~\"$pod\",resource=\"cpu\",job=~\"$job\",cluster=~\"$cluster\"} and on(namespace,pod,cluster) max(kube_pod_status_phase{phase=\"Running\",namespace=\"$namespace\",pod=~\"$pod\",job=~\"$job\",cluster=~\"$cluster\"} == 1) by(namespace,pod,cluster)) by(cluster)",
+              "expr": "sum(rate(container_cpu_usage_seconds_total{namespace=\"$namespace\",pod=~\"$pod\",image!=\"\",cluster=~\"$cluster\"}[$__rate_interval])) by(cluster) / sum((max(kube_pod_resource_request{namespace=\"$namespace\",pod=~\"$pod\",resource=\"cpu\",cluster=~\"$cluster\",exported_namespace=\"\",exported_pod=\"\"}) by(namespace,pod,cluster) or sum(kube_pod_container_resource_requests{namespace=\"$namespace\",pod=~\"$pod\",resource=\"cpu\",job=~\"$job\",cluster=~\"$cluster\"}) by(namespace,pod,cluster)) and on(namespace,pod,cluster) max(kube_pod_status_phase{phase=\"Running\",namespace=\"$namespace\",pod=~\"$pod\",job=~\"$job\",cluster=~\"$cluster\"} == 1) by(namespace,pod,cluster)) by(cluster)",
               "editorMode": "code",
               "exemplar": false,
               "instant": true,
@@ -849,7 +849,7 @@ spec:
                 "type": "prometheus",
                 "uid": "${datasource}"
               },
-              "expr": "sum(rate(container_cpu_usage_seconds_total{namespace=\"$namespace\",pod=~\"$pod\",image!=\"\",cluster=~\"$cluster\"}[$__rate_interval])) by(cluster) / sum(kube_pod_container_resource_limits{namespace=\"$namespace\",pod=~\"$pod\",resource=\"cpu\",job=~\"$job\",cluster=~\"$cluster\"} and on(namespace,pod,cluster) max(kube_pod_status_phase{phase=\"Running\",namespace=\"$namespace\",pod=~\"$pod\",job=~\"$job\",cluster=~\"$cluster\"} == 1) by(namespace,pod,cluster)) by(cluster)",
+              "expr": "sum(rate(container_cpu_usage_seconds_total{namespace=\"$namespace\",pod=~\"$pod\",image!=\"\",cluster=~\"$cluster\"}[$__rate_interval])) by(cluster) / sum((max(kube_pod_resource_limit{namespace=\"$namespace\",pod=~\"$pod\",resource=\"cpu\",cluster=~\"$cluster\",exported_namespace=\"\",exported_pod=\"\"}) by(namespace,pod,cluster) or sum(kube_pod_container_resource_limits{namespace=\"$namespace\",pod=~\"$pod\",resource=\"cpu\",job=~\"$job\",cluster=~\"$cluster\"}) by(namespace,pod,cluster)) and on(namespace,pod,cluster) max(kube_pod_status_phase{phase=\"Running\",namespace=\"$namespace\",pod=~\"$pod\",job=~\"$job\",cluster=~\"$cluster\"} == 1) by(namespace,pod,cluster)) by(cluster)",
               "editorMode": "code",
               "exemplar": false,
               "instant": true,
@@ -922,7 +922,7 @@ spec:
                 "type": "prometheus",
                 "uid": "${datasource}"
               },
-              "expr": "sum(container_memory_working_set_bytes{namespace=\"$namespace\",pod=~\"$pod\",image!=\"\",cluster=~\"$cluster\"}) by(cluster) / sum(kube_pod_container_resource_requests{namespace=\"$namespace\",pod=~\"$pod\",resource=\"memory\",job=~\"$job\",cluster=~\"$cluster\"} and on(namespace,pod,cluster) max(kube_pod_status_phase{phase=\"Running\",namespace=\"$namespace\",pod=~\"$pod\",job=~\"$job\",cluster=~\"$cluster\"} == 1) by(namespace,pod,cluster)) by(cluster)",
+              "expr": "sum(container_memory_working_set_bytes{namespace=\"$namespace\",pod=~\"$pod\",image!=\"\",cluster=~\"$cluster\"}) by(cluster) / sum((max(kube_pod_resource_request{namespace=\"$namespace\",pod=~\"$pod\",resource=\"memory\",cluster=~\"$cluster\",exported_namespace=\"\",exported_pod=\"\"}) by(namespace,pod,cluster) or sum(kube_pod_container_resource_requests{namespace=\"$namespace\",pod=~\"$pod\",resource=\"memory\",job=~\"$job\",cluster=~\"$cluster\"}) by(namespace,pod,cluster)) and on(namespace,pod,cluster) max(kube_pod_status_phase{phase=\"Running\",namespace=\"$namespace\",pod=~\"$pod\",job=~\"$job\",cluster=~\"$cluster\"} == 1) by(namespace,pod,cluster)) by(cluster)",
               "editorMode": "code",
               "exemplar": false,
               "instant": true,
@@ -999,7 +999,7 @@ spec:
                 "type": "prometheus",
                 "uid": "${datasource}"
               },
-              "expr": "sum(container_memory_working_set_bytes{namespace=\"$namespace\",pod=~\"$pod\",image!=\"\",cluster=~\"$cluster\"}) by(cluster) / sum(kube_pod_container_resource_limits{namespace=\"$namespace\",pod=~\"$pod\",resource=\"memory\",job=~\"$job\",cluster=~\"$cluster\"} and on(namespace,pod,cluster) max(kube_pod_status_phase{phase=\"Running\",namespace=\"$namespace\",pod=~\"$pod\",job=~\"$job\",cluster=~\"$cluster\"} == 1) by(namespace,pod,cluster)) by(cluster)",
+              "expr": "sum(container_memory_working_set_bytes{namespace=\"$namespace\",pod=~\"$pod\",image!=\"\",cluster=~\"$cluster\"}) by(cluster) / sum((max(kube_pod_resource_limit{namespace=\"$namespace\",pod=~\"$pod\",resource=\"memory\",cluster=~\"$cluster\",exported_namespace=\"\",exported_pod=\"\"}) by(namespace,pod,cluster) or sum(kube_pod_container_resource_limits{namespace=\"$namespace\",pod=~\"$pod\",resource=\"memory\",job=~\"$job\",cluster=~\"$cluster\"}) by(namespace,pod,cluster)) and on(namespace,pod,cluster) max(kube_pod_status_phase{phase=\"Running\",namespace=\"$namespace\",pod=~\"$pod\",job=~\"$job\",cluster=~\"$cluster\"} == 1) by(namespace,pod,cluster)) by(cluster)",
               "editorMode": "code",
               "exemplar": false,
               "instant": true,
@@ -1072,7 +1072,7 @@ spec:
                 "type": "prometheus",
                 "uid": "${datasource}"
               },
-              "expr": "sum(kube_pod_container_resource_requests{namespace=\"$namespace\",pod=~\"$pod\",resource=\"cpu\",job=~\"$job\",cluster=~\"$cluster\"} and on(namespace,pod,cluster) max(kube_pod_status_phase{phase=\"Running\",namespace=\"$namespace\",pod=~\"$pod\",job=~\"$job\",cluster=~\"$cluster\"} == 1) by(namespace,pod,cluster)) by(container,cluster)",
+              "expr": "sum(kube_pod_container_resource_requests{namespace=\"$namespace\",pod=~\"$pod\",resource=\"cpu\",job=~\"$job\",cluster=~\"$cluster\"} and on(namespace,pod,cluster) max(kube_pod_status_phase{phase=\"Running\",namespace=\"$namespace\",pod=~\"$pod\",job=~\"$job\",cluster=~\"$cluster\"} == 1) by(namespace,pod,cluster)) by(container,cluster) or label_replace(sum((max(kube_pod_resource_request{namespace=\"$namespace\",pod=~\"$pod\",resource=\"cpu\",cluster=~\"$cluster\",exported_namespace=\"\",exported_pod=\"\"}) by(namespace,pod,cluster) or sum(kube_pod_container_resource_requests{namespace=\"$namespace\",pod=~\"$pod\",resource=\"cpu\",job=~\"$job\",cluster=~\"$cluster\"}) by(namespace,pod,cluster)) and on(namespace,pod,cluster) max(kube_pod_status_phase{phase=\"Running\",namespace=\"$namespace\",pod=~\"$pod\",job=~\"$job\",cluster=~\"$cluster\"} == 1) by(namespace,pod,cluster)) by(cluster), \"container\", \"Pod total\", \"\", \"\")",
               "editorMode": "code",
               "exemplar": false,
               "format": "table",
@@ -1087,7 +1087,7 @@ spec:
                 "type": "prometheus",
                 "uid": "${datasource}"
               },
-              "expr": "sum(kube_pod_container_resource_limits{namespace=\"$namespace\",pod=~\"$pod\",resource=\"cpu\",job=~\"$job\",cluster=~\"$cluster\"} and on(namespace,pod,cluster) max(kube_pod_status_phase{phase=\"Running\",namespace=\"$namespace\",pod=~\"$pod\",job=~\"$job\",cluster=~\"$cluster\"} == 1) by(namespace,pod,cluster)) by(container,cluster)",
+              "expr": "sum(kube_pod_container_resource_limits{namespace=\"$namespace\",pod=~\"$pod\",resource=\"cpu\",job=~\"$job\",cluster=~\"$cluster\"} and on(namespace,pod,cluster) max(kube_pod_status_phase{phase=\"Running\",namespace=\"$namespace\",pod=~\"$pod\",job=~\"$job\",cluster=~\"$cluster\"} == 1) by(namespace,pod,cluster)) by(container,cluster) or label_replace(sum((max(kube_pod_resource_limit{namespace=\"$namespace\",pod=~\"$pod\",resource=\"cpu\",cluster=~\"$cluster\",exported_namespace=\"\",exported_pod=\"\"}) by(namespace,pod,cluster) or sum(kube_pod_container_resource_limits{namespace=\"$namespace\",pod=~\"$pod\",resource=\"cpu\",job=~\"$job\",cluster=~\"$cluster\"}) by(namespace,pod,cluster)) and on(namespace,pod,cluster) max(kube_pod_status_phase{phase=\"Running\",namespace=\"$namespace\",pod=~\"$pod\",job=~\"$job\",cluster=~\"$cluster\"} == 1) by(namespace,pod,cluster)) by(cluster), \"container\", \"Pod total\", \"\", \"\")",
               "editorMode": "code",
               "exemplar": false,
               "format": "table",
@@ -1102,7 +1102,7 @@ spec:
                 "type": "prometheus",
                 "uid": "${datasource}"
               },
-              "expr": "sum(kube_pod_container_resource_requests{namespace=\"$namespace\",pod=~\"$pod\",resource=\"memory\",job=~\"$job\",cluster=~\"$cluster\"} and on(namespace,pod,cluster) max(kube_pod_status_phase{phase=\"Running\",namespace=\"$namespace\",pod=~\"$pod\",job=~\"$job\",cluster=~\"$cluster\"} == 1) by(namespace,pod,cluster)) by(container,cluster)",
+              "expr": "sum(kube_pod_container_resource_requests{namespace=\"$namespace\",pod=~\"$pod\",resource=\"memory\",job=~\"$job\",cluster=~\"$cluster\"} and on(namespace,pod,cluster) max(kube_pod_status_phase{phase=\"Running\",namespace=\"$namespace\",pod=~\"$pod\",job=~\"$job\",cluster=~\"$cluster\"} == 1) by(namespace,pod,cluster)) by(container,cluster) or label_replace(sum((max(kube_pod_resource_request{namespace=\"$namespace\",pod=~\"$pod\",resource=\"memory\",cluster=~\"$cluster\",exported_namespace=\"\",exported_pod=\"\"}) by(namespace,pod,cluster) or sum(kube_pod_container_resource_requests{namespace=\"$namespace\",pod=~\"$pod\",resource=\"memory\",job=~\"$job\",cluster=~\"$cluster\"}) by(namespace,pod,cluster)) and on(namespace,pod,cluster) max(kube_pod_status_phase{phase=\"Running\",namespace=\"$namespace\",pod=~\"$pod\",job=~\"$job\",cluster=~\"$cluster\"} == 1) by(namespace,pod,cluster)) by(cluster), \"container\", \"Pod total\", \"\", \"\")",
               "editorMode": "code",
               "exemplar": false,
               "format": "table",
@@ -1116,7 +1116,7 @@ spec:
                 "type": "prometheus",
                 "uid": "${datasource}"
               },
-              "expr": "sum(kube_pod_container_resource_limits{namespace=\"$namespace\",pod=~\"$pod\",resource=\"memory\",job=~\"$job\",cluster=~\"$cluster\"} and on(namespace,pod,cluster) max(kube_pod_status_phase{phase=\"Running\",namespace=\"$namespace\",pod=~\"$pod\",job=~\"$job\",cluster=~\"$cluster\"} == 1) by(namespace,pod,cluster)) by(container,cluster)",
+              "expr": "sum(kube_pod_container_resource_limits{namespace=\"$namespace\",pod=~\"$pod\",resource=\"memory\",job=~\"$job\",cluster=~\"$cluster\"} and on(namespace,pod,cluster) max(kube_pod_status_phase{phase=\"Running\",namespace=\"$namespace\",pod=~\"$pod\",job=~\"$job\",cluster=~\"$cluster\"} == 1) by(namespace,pod,cluster)) by(container,cluster) or label_replace(sum((max(kube_pod_resource_limit{namespace=\"$namespace\",pod=~\"$pod\",resource=\"memory\",cluster=~\"$cluster\",exported_namespace=\"\",exported_pod=\"\"}) by(namespace,pod,cluster) or sum(kube_pod_container_resource_limits{namespace=\"$namespace\",pod=~\"$pod\",resource=\"memory\",job=~\"$job\",cluster=~\"$cluster\"}) by(namespace,pod,cluster)) and on(namespace,pod,cluster) max(kube_pod_status_phase{phase=\"Running\",namespace=\"$namespace\",pod=~\"$pod\",job=~\"$job\",cluster=~\"$cluster\"} == 1) by(namespace,pod,cluster)) by(cluster), \"container\", \"Pod total\", \"\", \"\")",
               "editorMode": "code",
               "exemplar": false,
               "format": "table",
@@ -1130,7 +1130,7 @@ spec:
                 "type": "prometheus",
                 "uid": "${datasource}"
               },
-              "expr": "sum(rate(container_cpu_usage_seconds_total{namespace=\"$namespace\",pod=~\"$pod\",image!=\"\",container!=\"\",cluster=~\"$cluster\"}[$__rate_interval])) by(container,cluster)",
+              "expr": "sum(rate(container_cpu_usage_seconds_total{namespace=\"$namespace\",pod=~\"$pod\",image!=\"\",container!=\"\",cluster=~\"$cluster\"}[$__rate_interval])) by(container,cluster) or label_replace(sum(rate(container_cpu_usage_seconds_total{namespace=\"$namespace\",pod=~\"$pod\",image!=\"\",container!=\"\",cluster=~\"$cluster\"}[$__rate_interval])) by(cluster), \"container\", \"Pod total\", \"\", \"\")",
               "editorMode": "code",
               "exemplar": false,
               "format": "table",
@@ -1145,7 +1145,7 @@ spec:
                 "type": "prometheus",
                 "uid": "${datasource}"
               },
-              "expr": "sum(container_memory_working_set_bytes{namespace=\"$namespace\",pod=~\"$pod\",image!=\"\",container!=\"\",cluster=~\"$cluster\"}) by(container,cluster)",
+              "expr": "sum(container_memory_working_set_bytes{namespace=\"$namespace\",pod=~\"$pod\",image!=\"\",container!=\"\",cluster=~\"$cluster\"}) by(container,cluster) or label_replace(sum(container_memory_working_set_bytes{namespace=\"$namespace\",pod=~\"$pod\",image!=\"\",container!=\"\",cluster=~\"$cluster\"}) by(cluster), \"container\", \"Pod total\", \"\", \"\")",
               "editorMode": "code",
               "exemplar": false,
               "format": "table",
@@ -1368,6 +1368,30 @@ spec:
               "legendFormat": "{{ container }}  LIMITS",
               "range": true,
               "refId": "B"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              },
+              "expr": "sum(rate(container_cpu_usage_seconds_total{namespace=\"$namespace\",pod=~\"$pod\",image!=\"\",cluster=~\"$cluster\"}[$__rate_interval])) by(cluster) / sum((max(kube_pod_resource_request{namespace=\"$namespace\",pod=~\"$pod\",resource=\"cpu\",cluster=~\"$cluster\",exported_namespace=\"\",exported_pod=\"\"}) by(namespace,pod,cluster) or sum(kube_pod_container_resource_requests{namespace=\"$namespace\",pod=~\"$pod\",resource=\"cpu\",job=~\"$job\",cluster=~\"$cluster\"}) by(namespace,pod,cluster)) and on(namespace,pod,cluster) max(kube_pod_status_phase{phase=\"Running\",namespace=\"$namespace\",pod=~\"$pod\",job=~\"$job\",cluster=~\"$cluster\"} == 1) by(namespace,pod,cluster)) by(cluster)",
+              "editorMode": "code",
+              "hide": false,
+              "legendFormat": "Pod total REQUESTS",
+              "range": true,
+              "refId": "C"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              },
+              "expr": "sum(rate(container_cpu_usage_seconds_total{namespace=\"$namespace\",pod=~\"$pod\",image!=\"\",cluster=~\"$cluster\"}[$__rate_interval])) by(cluster) / sum((max(kube_pod_resource_limit{namespace=\"$namespace\",pod=~\"$pod\",resource=\"cpu\",cluster=~\"$cluster\",exported_namespace=\"\",exported_pod=\"\"}) by(namespace,pod,cluster) or sum(kube_pod_container_resource_limits{namespace=\"$namespace\",pod=~\"$pod\",resource=\"cpu\",job=~\"$job\",cluster=~\"$cluster\"}) by(namespace,pod,cluster)) and on(namespace,pod,cluster) max(kube_pod_status_phase{phase=\"Running\",namespace=\"$namespace\",pod=~\"$pod\",job=~\"$job\",cluster=~\"$cluster\"} == 1) by(namespace,pod,cluster)) by(cluster)",
+              "editorMode": "code",
+              "hide": false,
+              "legendFormat": "Pod total LIMITS",
+              "range": true,
+              "refId": "D"
             }
           ],
           "datasource": {
@@ -1495,6 +1519,30 @@ spec:
               "legendFormat": "{{ container }} LIMITS",
               "range": true,
               "refId": "B"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              },
+              "expr": "sum(container_memory_working_set_bytes{namespace=\"$namespace\",pod=~\"$pod\",image!=\"\",cluster=~\"$cluster\"}) by(cluster) / sum((max(kube_pod_resource_request{namespace=\"$namespace\",pod=~\"$pod\",resource=\"memory\",cluster=~\"$cluster\",exported_namespace=\"\",exported_pod=\"\"}) by(namespace,pod,cluster) or sum(kube_pod_container_resource_requests{namespace=\"$namespace\",pod=~\"$pod\",resource=\"memory\",job=~\"$job\",cluster=~\"$cluster\"}) by(namespace,pod,cluster)) and on(namespace,pod,cluster) max(kube_pod_status_phase{phase=\"Running\",namespace=\"$namespace\",pod=~\"$pod\",job=~\"$job\",cluster=~\"$cluster\"} == 1) by(namespace,pod,cluster)) by(cluster)",
+              "editorMode": "code",
+              "hide": false,
+              "legendFormat": "Pod total REQUESTS",
+              "range": true,
+              "refId": "C"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              },
+              "expr": "sum(container_memory_working_set_bytes{namespace=\"$namespace\",pod=~\"$pod\",image!=\"\",cluster=~\"$cluster\"}) by(cluster) / sum((max(kube_pod_resource_limit{namespace=\"$namespace\",pod=~\"$pod\",resource=\"memory\",cluster=~\"$cluster\",exported_namespace=\"\",exported_pod=\"\"}) by(namespace,pod,cluster) or sum(kube_pod_container_resource_limits{namespace=\"$namespace\",pod=~\"$pod\",resource=\"memory\",job=~\"$job\",cluster=~\"$cluster\"}) by(namespace,pod,cluster)) and on(namespace,pod,cluster) max(kube_pod_status_phase{phase=\"Running\",namespace=\"$namespace\",pod=~\"$pod\",job=~\"$job\",cluster=~\"$cluster\"} == 1) by(namespace,pod,cluster)) by(cluster)",
+              "editorMode": "code",
+              "hide": false,
+              "legendFormat": "Pod total LIMITS",
+              "range": true,
+              "refId": "D"
             }
           ],
           "datasource": {
@@ -2172,7 +2220,7 @@ spec:
                 "type": "prometheus",
                 "uid": "${datasource}"
               },
-              "expr": "kube_pod_container_status_waiting_reason{reason=~\"ErrImagePull|ImagePullBackOff|CrashLoopBackOff\",cluster=~\"$cluster\"} == 1",
+              "expr": "kube_pod_container_status_waiting_reason{namespace=\"$namespace\",pod=~\"$pod\",reason=~\"ErrImagePull|ImagePullBackOff|CrashLoopBackOff\",job=~\"$job\",cluster=~\"$cluster\"} == 1",
               "editorMode": "code",
               "exemplar": false,
               "format": "table",
@@ -2338,7 +2386,7 @@ spec:
                 "type": "prometheus",
                 "uid": "${datasource}"
               },
-              "expr": "kube_pod_status_scheduled{condition=\"false\",cluster=~\"$cluster\"} == 1",
+              "expr": "kube_pod_status_scheduled{namespace=\"$namespace\",pod=~\"$pod\",condition=\"false\",job=~\"$job\",cluster=~\"$cluster\"} == 1",
               "editorMode": "code",
               "exemplar": false,
               "format": "table",
@@ -3000,6 +3048,6 @@ spec:
       },
       "timepicker": {},
       "uid": "k8s_views_pods",
-      "version": 41,
+      "version": 42,
       "weekStart": ""
     }

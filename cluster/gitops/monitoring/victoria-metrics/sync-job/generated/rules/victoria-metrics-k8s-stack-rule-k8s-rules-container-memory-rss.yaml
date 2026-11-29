@@ -10,7 +10,9 @@ metadata:
   namespace: monitoring
 spec:
   groups:
-    - name: k8s.rules.container_memory_rss
-      rules:
-        - expr: container_memory_rss{job="kubelet",metrics_path="/metrics/cadvisor",image!=""} * on(cluster,namespace,pod) group_left(node) topk(1, max(kube_pod_info{node!=""}) by(cluster,namespace,pod,node)) by(cluster,namespace,pod)
-          record: node_namespace_pod_container:container_memory_rss
+  - name: k8s.rules.container_memory_rss
+    rules:
+    - expr: container_memory_rss{job="kubelet",metrics_path="/metrics/cadvisor",image!=""}
+        * on(cluster,namespace,pod) group_left(node) topk(1, max(kube_pod_info{node!=""})
+        by(cluster,namespace,pod,node)) by(cluster,namespace,pod)
+      record: node_namespace_pod_container:container_memory_rss

@@ -602,7 +602,7 @@ spec:
                 "type": "prometheus",
                 "uid": "${datasource}"
               },
-              "expr": "sum(kube_pod_container_resource_requests{namespace=~\"$namespace\",resource=\"cpu\",cluster=~\"$cluster\"} and on(namespace,pod,cluster) max(kube_pod_status_phase{phase=\"Running\",namespace=~\"$namespace\",cluster=~\"$cluster\"} == 1) by(namespace,pod,cluster)) by(cluster)",
+              "expr": "sum((max(kube_pod_resource_request{namespace=~\"$namespace\",resource=\"cpu\",cluster=~\"$cluster\",exported_namespace=\"\",exported_pod=\"\"}) by(namespace,pod,cluster) or sum(kube_pod_container_resource_requests{namespace=~\"$namespace\",resource=\"cpu\",cluster=~\"$cluster\"}) by(namespace,pod,cluster)) and on(namespace,pod,cluster) max(kube_pod_status_phase{phase=\"Running\",namespace=~\"$namespace\",cluster=~\"$cluster\"} == 1) by(namespace,pod,cluster)) by(cluster)",
               "editorMode": "code",
               "hide": false,
               "legendFormat": "Requests",
@@ -614,7 +614,7 @@ spec:
                 "type": "prometheus",
                 "uid": "${datasource}"
               },
-              "expr": "sum(kube_pod_container_resource_limits{namespace=~\"$namespace\",resource=\"cpu\",cluster=~\"$cluster\"} and on(namespace,pod,cluster) max(kube_pod_status_phase{phase=\"Running\",namespace=~\"$namespace\",cluster=~\"$cluster\"} == 1) by(namespace,pod,cluster)) by(cluster)",
+              "expr": "sum((max(kube_pod_resource_limit{namespace=~\"$namespace\",resource=\"cpu\",cluster=~\"$cluster\",exported_namespace=\"\",exported_pod=\"\"}) by(namespace,pod,cluster) or sum(kube_pod_container_resource_limits{namespace=~\"$namespace\",resource=\"cpu\",cluster=~\"$cluster\"}) by(namespace,pod,cluster)) and on(namespace,pod,cluster) max(kube_pod_status_phase{phase=\"Running\",namespace=~\"$namespace\",cluster=~\"$cluster\"} == 1) by(namespace,pod,cluster)) by(cluster)",
               "editorMode": "code",
               "hide": false,
               "legendFormat": "Limits",
@@ -704,7 +704,7 @@ spec:
                 "type": "prometheus",
                 "uid": "${datasource}"
               },
-              "expr": "sum(kube_pod_container_resource_requests{namespace=~\"$namespace\",resource=\"memory\",cluster=~\"$cluster\"} and on(namespace,pod,cluster) max(kube_pod_status_phase{phase=\"Running\",namespace=~\"$namespace\",cluster=~\"$cluster\"} == 1) by(namespace,pod,cluster)) by(cluster)",
+              "expr": "sum((max(kube_pod_resource_request{namespace=~\"$namespace\",resource=\"memory\",cluster=~\"$cluster\",exported_namespace=\"\",exported_pod=\"\"}) by(namespace,pod,cluster) or sum(kube_pod_container_resource_requests{namespace=~\"$namespace\",resource=\"memory\",cluster=~\"$cluster\"}) by(namespace,pod,cluster)) and on(namespace,pod,cluster) max(kube_pod_status_phase{phase=\"Running\",namespace=~\"$namespace\",cluster=~\"$cluster\"} == 1) by(namespace,pod,cluster)) by(cluster)",
               "editorMode": "code",
               "hide": false,
               "legendFormat": "Requests",
@@ -716,7 +716,7 @@ spec:
                 "type": "prometheus",
                 "uid": "${datasource}"
               },
-              "expr": "sum(kube_pod_container_resource_limits{namespace=~\"$namespace\",resource=\"memory\",cluster=~\"$cluster\"} and on(namespace,pod,cluster) max(kube_pod_status_phase{phase=\"Running\",namespace=~\"$namespace\",cluster=~\"$cluster\"} == 1) by(namespace,pod,cluster)) by(cluster)",
+              "expr": "sum((max(kube_pod_resource_limit{namespace=~\"$namespace\",resource=\"memory\",cluster=~\"$cluster\",exported_namespace=\"\",exported_pod=\"\"}) by(namespace,pod,cluster) or sum(kube_pod_container_resource_limits{namespace=~\"$namespace\",resource=\"memory\",cluster=~\"$cluster\"}) by(namespace,pod,cluster)) and on(namespace,pod,cluster) max(kube_pod_status_phase{phase=\"Running\",namespace=~\"$namespace\",cluster=~\"$cluster\"} == 1) by(namespace,pod,cluster)) by(cluster)",
               "editorMode": "code",
               "hide": false,
               "legendFormat": "Limits",
@@ -3038,6 +3038,6 @@ spec:
       },
       "timepicker": {},
       "uid": "k8s_views_ns",
-      "version": 46,
+      "version": 47,
       "weekStart": ""
     }

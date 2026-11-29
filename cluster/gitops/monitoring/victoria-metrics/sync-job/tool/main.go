@@ -415,8 +415,7 @@ func writeYAML(path, header string, obj *yaml.Node) error {
 	var b bytes.Buffer
 	b.WriteString(header)
 	b.WriteString("---\n")
-	// v3 layout (sequences indented under their key), no line wrapping.
-	enc, err := yaml.NewDumper(&b, yaml.WithV3Defaults(), yaml.WithIndent(2), yaml.WithLineWidth(-1))
+	enc, err := yaml.NewDumper(&b)
 	if err != nil {
 		return fmt.Errorf("create YAML encoder: %w", err)
 	}
