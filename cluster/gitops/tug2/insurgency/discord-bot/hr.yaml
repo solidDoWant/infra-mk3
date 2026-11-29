@@ -44,6 +44,11 @@ spec:
               repository: harbor.${SECRET_PUBLIC_DOMAIN_NAME}/tug2/discord-bot
               tag: 0.0.22@sha256:7bc00ffa3db0dce666092bcf5c38ce431a73d1ac162e51a27bc43abe50ae9fd3
             env:
+              # Claude Sonnet 5.5 at medium effort (the bot's default is Claude Haiku 5.5 at low): Haiku
+              # often ignored the reply rules (how to write names, no tool names or internals, no
+              # retracting earlier answers). About 20x Haiku's per-token price.
+              LLM_MODEL: claude-sonnet-5-5
+              LLM_EFFORT: medium
               HEALTH_ADDR: ":8080"
               METRICS_ADDR: ":9090"
               # The first server is the default when a question doesn't name one.
