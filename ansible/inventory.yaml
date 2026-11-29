@@ -44,7 +44,9 @@ servers:
           vars:
             ansible_user: root
             # This won't be used after the SSH key is uploaded - only for bootstraping.
-            ansible_password: root
+            # Must match root-password in the Proxmox answer file
+            # (.taskfiles/r730xd/os-install/resources/answers/answer.toml.gomplate).
+            ansible_password: bootstrap-root
             ansible_python_interpreter: auto_silent
             internet_interface_name: vmbrWAN
 vms:
