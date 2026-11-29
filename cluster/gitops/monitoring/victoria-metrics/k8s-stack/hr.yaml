@@ -116,6 +116,37 @@ spec:
             secretTemplate:
               labels:
                 kyverno.home.arpa/reload: "true"
+      # The chart builds the operator's ClusterRole from the CRDs it bundles,
+      # which can lag the operator image set above. From v0.76.0 the operator
+      # refuses to start if an enabled controller (here VMEstimator) lacks
+      # list/watch access. Drop this once the bundled crd.yaml lists
+      # vmestimators.
+      extraObjects:
+        - apiVersion: rbac.authorization.k8s.io/v1
+          kind: ClusterRole
+          metadata:
+            name: victoria-metrics-operator-vmestimators
+          rules:
+            - apiGroups:
+                - operator.victoriametrics.com
+              resources:
+                - vmestimators
+                - vmestimators/finalizers
+                - vmestimators/status
+              verbs:
+                - "*"
+        - apiVersion: rbac.authorization.k8s.io/v1
+          kind: ClusterRoleBinding
+          metadata:
+            name: victoria-metrics-operator-vmestimators
+          roleRef:
+            apiGroup: rbac.authorization.k8s.io
+            kind: ClusterRole
+            name: victoria-metrics-operator-vmestimators
+          subjects:
+            - kind: ServiceAccount
+              name: victoria-metrics-operator
+              namespace: monitoring
     # The sync job downloads the rules and dashboards from unpinned upstream
     # branches and applies them imperatively. ../sync-job/tool runs it offline
     # against these values and vendors the output instead. Rerun it after
