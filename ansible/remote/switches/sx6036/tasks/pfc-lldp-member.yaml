@@ -1,0 +1,46 @@
+---
+# Eth1/<port>/<n> is a member of Po<n>.
+- name: Turn on LLDP on Eth{{ pfc_member }}
+  ansible.builtin.include_role:
+    name: ../../../roles/sx6036/run-command
+  vars:
+    sx6036_commands:
+      - interface ethernet {{ pfc_member }}
+      - lldp receive
+      - lldp transmit
+      - exit
+
+- name: Wait for the X710 on Eth{{ pfc_member }} to apply the DCB config
+  ansible.builtin.pause:
+    seconds: "{{ pfc_lldp_settle_seconds }}"
+  when: not sx6036_print_only
+
+- name: Check the LAG Eth{{ pfc_member }} belongs to
+  ansible.builtin.include_tasks: check-lag.yaml
+  vars:
+    pfc_check_lag: "{{ pfc_member | split('/') | last }}"
+
+- name: Read the LLDP neighbour on Eth{{ pfc_member }}
+  ansible.builtin.include_role:
+    name: ../../../roles/sx6036/run-command
+  vars:
+    sx6036_configure_terminal: false
+    sx6036_commands:
+      - show lldp interfaces ethernet {{ pfc_member }} remote
+    output_var: pfc_lldp_remote
+  when:
+    - not sx6036_print_only
+    - (pfc_member | split('/') | last) in pfc_lags_up
+
+# The X710 firmware's LLDP agent answers in willing mode. No neighbour means
+# DCBX can't have negotiated either.
+- name: Require an LLDP neighbour on Eth{{ pfc_member }}
+  ansible.builtin.assert:
+    that: pfc_lldp_remote is search("Remote chassis id")
+    fail_msg: >-
+      No LLDP neighbour on Eth{{ pfc_member }} after {{ pfc_lldp_settle_seconds }}s,
+      so the X710 hasn't picked up the DCB config. Check
+      `disable-fw-lldp` on the node, or run pfc-rollback.yaml.
+  when:
+    - not sx6036_print_only
+    - (pfc_member | split('/') | last) in pfc_lags_up
