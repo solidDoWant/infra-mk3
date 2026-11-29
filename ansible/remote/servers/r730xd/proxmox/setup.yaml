@@ -269,13 +269,15 @@
       when: web_js.changed
 
     # The host owns the FC HBAs until the storage VM starts and takes them
-    # over, so udev loads ch/st for the tape library at boot. Loading ch sends
+    # over, so udev loads ch/st for the tape library at boot. ch's probe sends
     # INITIALIZE ELEMENT STATUS and waits for it. When the library decides to
-    # re-scan its slots, that took 135s (2026-11-08), longer than the 120s
-    # `udevadm settle` in ifupdown2-pre. networking.service then failed with
-    # "Dependency failed" and no guests started. The host never uses the tape
-    # devices (the storage VM does), so don't load the drivers here.
-    # Neither module is in the initramfs, so no initramfs rebuild is needed.
+    # re-scan its slots, that took 135s (2026-11-08). SCSI scanning is async
+    # here, and every other module load waits for outstanding async probes,
+    # so the udev queue stalled past the 120s `udevadm settle` in
+    # ifupdown2-pre. networking.service then failed with "Dependency failed"
+    # and no guests started. The host never uses the tape devices (the
+    # storage VM does), so don't load the drivers here. Neither module is in
+    # the initramfs, so no initramfs rebuild is needed.
     - name: Don't load tape drivers on the host
       ansible.builtin.copy:
         content: |
@@ -289,34 +291,6 @@
         owner: root
         group: root
         mode: u=rw,g=r,o=r
-
-    # Safety net for any other device that stalls udev at boot: bring
-    # networking up after `udevadm settle` gives up instead of failing it.
-    # Every NIC finished long before the 2026-11-08 timeout, so this only
-    # trades a hard failure for a late start.
-    - name: Create the ifupdown2-pre drop-in directory
-      ansible.builtin.file:
-        path: /etc/systemd/system/ifupdown2-pre.service.d
-        state: directory
-        owner: root
-        group: root
-        mode: u=rwx,g=rx,o=rx
-    - name: Don't fail networking when udev settle times out
-      ansible.builtin.copy:
-        content: |
-          # Managed by Ansible (ansible/remote/servers/r730xd/proxmox/setup.yaml).
-          [Service]
-          ExecStart=
-          ExecStart=-/bin/udevadm settle
-        dest: /etc/systemd/system/ifupdown2-pre.service.d/settle-timeout-nonfatal.conf
-        owner: root
-        group: root
-        mode: u=rw,g=r,o=r
-      register: ifupdown2_pre_dropin
-    - name: Reload systemd units
-      ansible.builtin.systemd_service:
-        daemon_reload: true
-      when: ifupdown2_pre_dropin.changed
 
     - name: Install fast-reboot script
       ansible.builtin.include_role:
