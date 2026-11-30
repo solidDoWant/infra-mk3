@@ -17,14 +17,12 @@
           - show interfaces port-channel summary
         output_var: pfc_out_lacp_now
 
+    - name: Parse the LAG state for Po{{ pfc_check_lag }}
+      ansible.builtin.include_tasks: parse-lag.yaml
+
     - name: Require both members of Po{{ pfc_check_lag }} to be bundled
-      vars:
-        pfc_lag_line: >-
-          {{ pfc_out_lacp_now | regex_search("(?m)^\\s*\\d+\\s+Po" ~ pfc_check_lag ~ "\\(.*$") | default("", true) }}
       ansible.builtin.assert:
-        that:
-          - pfc_lag_line is search("Po" ~ pfc_check_lag ~ "\\(U\\)")
-          - pfc_lag_line | regex_findall("Eth\\S+\\(P\\)") | length == 2
+        that: pfc_lag_ok
         fail_msg: >-
           Po{{ pfc_check_lag }} lost a member: "{{ pfc_lag_line | trim }}".
           Stop and investigate, or converge back with -e pfc_enabled=false.

@@ -1,6 +1,18 @@
 ---
 # Eth1/<port>/<n> is a member of Po<n>. Each X710 port re-applies its DCB
 # config (briefly suspending transmit) when its LLDP peer appears or goes away.
+# Data-path baseline. LACP can't catch a data blackhole: LACPDUs go out
+# untagged at control priority, so the bond stays up even if the switch drops
+# the priority-tagged (VID 0) data frames the X710 sends once DCB is on.
+- name: Snapshot the counters on Eth{{ pfc_member }}
+  ansible.builtin.include_tasks: read-counters.yaml
+  vars:
+    pfc_counters_key: before
+  when: &pfc_datapath_check
+    - pfc_lldp_on
+    - not sx6036_print_only
+    - pfc_member_lag in pfc_lags_up
+
 - name: Turn LLDP {{ "on" if pfc_lldp_on else "off" }} on Eth{{ pfc_member }}
   ansible.builtin.include_role:
     name: ../../roles/sx6036/run-command
@@ -25,13 +37,41 @@
   vars:
     pfc_check_lag: "{{ pfc_member_lag }}"
 
+- name: Check the data path on Eth{{ pfc_member }}
+  when: *pfc_datapath_check
+  block:
+    - name: Read the counters on Eth{{ pfc_member }} again
+      ansible.builtin.include_tasks: read-counters.yaml
+      vars:
+        pfc_counters_key: after
+
+    # Over the settle window. Normal losses on these ports are a tiny share
+    # of their traffic (bursts into a full shared buffer). A switch rejecting
+    # the tagged frames would discard about all of the node's data on this
+    # link, or the link would stop receiving it.
+    - name: Require traffic to still arrive on Eth{{ pfc_member }}, without a jump in losses
+      vars:
+        pfc_unicast: "{{ pfc_counters.after.unicast - pfc_counters.before.unicast }}"
+        pfc_lost: >-
+          {{ (pfc_counters.after.discard - pfc_counters.before.discard) +
+             (pfc_counters.after.error - pfc_counters.before.error) }}
+      ansible.builtin.assert:
+        that:
+          - pfc_unicast | int >= pfc_datapath_min_unicast
+          - pfc_lost | int <= (pfc_unicast | int * pfc_datapath_max_loss_ratio)
+        fail_msg: >-
+          After LLDP/DCBX came up on Eth{{ pfc_member }}, it received
+          {{ pfc_unicast }} unicast frames and discarded or errored {{ pfc_lost }}
+          in {{ pfc_lldp_settle_seconds }}s (limits: at least
+          {{ pfc_datapath_min_unicast }} received, at most
+          {{ (pfc_datapath_max_loss_ratio * 100) | round(2) }}% lost). The switch may be
+          dropping the node's priority-tagged frames. Converge back with
+          -e pfc_enabled=false.
+
 # The X710 firmware's LLDP agent answers in willing mode. No neighbour means
 # DCBX can't have negotiated either.
 - name: Check the LLDP neighbour on Eth{{ pfc_member }}
-  when:
-    - pfc_lldp_on
-    - not sx6036_print_only
-    - pfc_member_lag in pfc_lags_up
+  when: *pfc_datapath_check
   block:
     - name: Read the LLDP neighbour on Eth{{ pfc_member }}
       ansible.builtin.include_role:

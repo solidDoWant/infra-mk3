@@ -1,0 +1,43 @@
+---
+# Parses the pfc_out_* outputs read by read-state.yaml into pfc_state.
+# Talks to nothing, so it can be tested on captured output.
+# Output formats (MLNX-OS 3.6.8012):
+#   show interfaces port-channel summary:  "1 Po1(U)  LACP  Eth1/9/1(P) Eth1/10/1(P)"
+#   show lldp local:                       "LLDP: disabled"
+#   show lldp interfaces:                  "Eth1/9/1  Enabled  Enabled  PD, SN, ..."
+#   show dcb priority-flow-control:        "PFC: disabled", "Priority Enabled List: 3 ",
+#                                          "Po1  Disabled  Disabled" (admin, oper)
+#   show dcb ets:                          "0         25"
+- name: Parse the state
+  ansible.builtin.set_fact:
+    pfc_state:
+      lags_up: >-
+        {{ pfc_out_lacp | regex_findall("Po(\d+)\(U\)") | map("string") | list }}
+      lldp_global: >-
+        {{ pfc_out_lldp_local is search("(?im)^\s*LLDP:?\s+enabled") }}
+      lldp_ports: >-
+        {%- set ports = {} -%}
+        {%- for port, rx, tx in pfc_out_lldp_interfaces | regex_findall("(?m)^Eth(\S+)\s+(Enabled|Disabled)\s+(Enabled|Disabled)") -%}
+          {%- set _ = ports.update({port: {"rx": rx == "Enabled", "tx": tx == "Enabled"}}) -%}
+        {%- endfor -%}
+        {{ ports }}
+      pfc_global: >-
+        {{ pfc_out_pfc is search("(?im)^\s*PFC:?\s+enabled") }}
+      pfc_priorities: >-
+        {{
+          (pfc_out_pfc | regex_findall("Priority Enabled List:[ \t]*([0-7 ]*)") + [""]) | first | split |
+          map("int") | list
+        }}
+      pfc_lag_admin: >-
+        {%- set lags = {} -%}
+        {%- for lag, admin, oper in pfc_out_pfc | regex_findall("(?m)^Po(\d+)\s+(\S+)\s+(\S+)") -%}
+          {%- set _ = lags.update({lag: admin in ["On", "Enabled"]}) -%}
+        {%- endfor -%}
+        {{ lags }}
+      ets_bandwidth: >-
+        {%- set shares = {} -%}
+        {%- for tc, share in pfc_out_ets | regex_findall("(?m)^([0-3])\s+(\d+)%?\s*$") -%}
+          {%- set _ = shares.update({tc | int: share | int}) -%}
+        {%- endfor -%}
+        {{ range(4) | map("extract", shares) | list if shares | length == 4 else [] }}
+      prio_maps: "{{ pfc_state_prio_maps }}"

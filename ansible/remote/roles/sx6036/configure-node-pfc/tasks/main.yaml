@@ -48,9 +48,11 @@
         sx6036_commands:
           - show version
         output_var: pfc_out_version
+    - name: Parse the firmware version
+      ansible.builtin.include_tasks: parse-version.yaml
     - name: Check the firmware version
       ansible.builtin.assert:
-        that: pfc_out_version is search("Product release:\\s+3\\.6\\.")
+        that: pfc_version_ok
         fail_msg: >-
           This role was written against MLNX-OS 3.6 on SwitchX-2. Re-check the
           command syntax before running it on another release.

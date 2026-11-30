@@ -33,7 +33,17 @@ Turning PFC on goes in this order:
 
 Turning it off reverses the order, starting with LLDP on the node members.
 
-After each step 4 or 5 change, the role waits and then checks the LAG. It stops if a LAG that was up at the start doesn't still have both members bundled, or if a node member gets no LLDP neighbour. LAGs that were down at the start, such as on a bench switch or with an unplugged node, are changed without waiting or checking.
+After each step 4 or 5 change, the role waits and then checks the LAG. It stops if a LAG that was up at the start doesn't still have both members bundled.
+
+Step 5 also checks the data path on each member. LACP can't catch a data blackhole: LACPDUs go out untagged at control priority, so the bond stays up even if the switch drops the priority-tagged (VID 0) data frames the X710 sends once DCB is on. So the role compares the port's Rx counters before and after the 45 s settle window, and stops if any of these hold:
+
+- the port received fewer than `pfc_datapath_min_unicast` (1000) unicast frames;
+- discards plus errors exceed `pfc_datapath_max_loss_ratio` (10%) of them. Normal bursts reach about 1% on these ports, while a switch rejecting the tagged frames would discard close to 100%;
+- the X710 isn't an LLDP neighbour.
+
+LAGs that were down at the start, such as on a bench switch or with an unplugged node, are changed without waiting or checking.
+
+The parsing lives in `parse-*.yaml` task files that only read `pfc_out_*` variables, so the parsers can be tested against captured switch output.
 
 Before changing anything, the role saves `show running-config` to `~/.cache/infra-mk3/switch-01/`. The file contains password hashes, so it stays out of the repo.
 
