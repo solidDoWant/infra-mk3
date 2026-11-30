@@ -19,6 +19,16 @@ spec:
         name: infra-mk3
   values:
     name: insurgency-mapgen
+    # Five agent slots open PRs at once, and a queued run adds to every
+    # issue's time. A PR run is ~3 min (4 GiB dind sidecar).
+    concurrencyLimit: 6
+    quota:
+      # 6 runs at ~5 GiB each, plus two image builds (~3 GiB each).
+      # A ceiling, not a reservation.
+      memory: 40Gi
+      # Up to 3 pods a run (ci, labels, report); image builds add clone,
+      # build and affinity-assistant pods.
+      pods: 32
     # Publishes from master: each image is pushed on master pushes that change it
     # (.tekton/images/*-push.yaml in the repository).
     release:
