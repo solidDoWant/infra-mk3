@@ -1,0 +1,24 @@
+---
+# "show dcb ets interface port-channel <n>" lists the priority map as
+# "  <priority>  <tc>" rows. The bandwidth rows that follow carry "%".
+- name: Read the priority map of Po{{ pfc_lag }}
+  ansible.builtin.include_role:
+    name: ../../roles/sx6036/run-command
+  vars:
+    sx6036_timeout: "{{ pfc_cli_timeout }}"
+    sx6036_fail_on_error: true
+    sx6036_configure_terminal: false
+    sx6036_commands:
+      - show dcb ets interface port-channel {{ pfc_lag }}
+    output_var: pfc_out_lag_ets
+
+- name: Parse the priority map of Po{{ pfc_lag }}
+  vars:
+    pfc_lag_map: >-
+      {%- set map = {} -%}
+      {%- for priority, tc in pfc_out_lag_ets | regex_findall("(?m)^\\s*([0-7])\\s+([0-3])\\s*$") -%}
+        {%- set _ = map.update({priority | int: tc | int}) -%}
+      {%- endfor -%}
+      {{ map }}
+  ansible.builtin.set_fact:
+    pfc_state_prio_maps: "{{ pfc_state_prio_maps | combine({pfc_lag: pfc_lag_map}) }}"

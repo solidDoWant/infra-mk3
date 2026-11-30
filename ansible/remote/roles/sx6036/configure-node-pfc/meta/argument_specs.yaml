@@ -1,0 +1,50 @@
+---
+argument_specs:
+  main:
+    options:
+      pfc_enabled:
+        type: bool
+        default: true
+      pfc_node_ports:
+        type: list
+        elements: int
+        default:
+          - 9
+          - 10
+      pfc_node_count:
+        type: int
+        default: 4
+      pfc_priority:
+        type: int
+        default: 3
+        choices: "{{ range(0, 8) | list }}"
+      pfc_lossless_tc:
+        type: int
+        default: 1
+        # Only TC1 and TC2 can be lossless on SwitchX.
+        choices:
+          - 1
+          - 2
+      pfc_ets_bandwidth:
+        type: list
+        elements: int
+        default:
+          - 60
+          - 30
+          - 5
+          - 5
+      pfc_priority_remap:
+        type: bool
+        default: true
+      pfc_settle_seconds:
+        type: int
+        default: 30
+      pfc_lldp_settle_seconds:
+        type: int
+        default: 45
+      pfc_cli_timeout:
+        type: int
+        default: 120
+      pfc_backup_dir:
+        type: str
+        default: ~/.cache/infra-mk3/switch-01

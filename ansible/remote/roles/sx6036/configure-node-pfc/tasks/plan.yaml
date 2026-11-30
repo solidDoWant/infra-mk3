@@ -1,0 +1,136 @@
+---
+# Compares pfc_state with the desired state and sets pfc_plan to the changes
+# still needed. Nothing here talks to the switch.
+- name: Require the node member ports to exist
+  ansible.builtin.assert:
+    that: pfc_members | difference(pfc_state.lldp_ports.keys()) | length == 0
+    fail_msg: >-
+      Missing from `show lldp interfaces`:
+      {{ pfc_members | difference(pfc_state.lldp_ports.keys()) }}.
+      Were the node ports split (qsfp-split-4)?
+
+- name: Require every node LAG to exist
+  ansible.builtin.assert:
+    that: pfc_lags | difference(pfc_state.pfc_lag_admin.keys()) | length == 0
+    fail_msg: >-
+      Missing from `show dcb priority-flow-control`:
+      {{ pfc_lags | difference(pfc_state.pfc_lag_admin.keys()) | map("regex_replace", "^", "Po") | list }}
+
+- name: Plan the changes
+  vars:
+    # Factory priority to TC map on SwitchX.
+    pfc_default_map:
+      0: 0
+      1: 0
+      2: 1
+      3: 1
+      4: 2
+      5: 2
+      6: 3
+      7: 3
+    pfc_desired_map: >-
+      {%- set map = {} -%}
+      {%- for priority in range(8) -%}
+        {%- if pfc_enabled and pfc_priority_remap -%}
+          {%- set _ = map.update({priority: pfc_lossless_tc if priority == pfc_priority else 0}) -%}
+        {%- else -%}
+          {%- set _ = map.update({priority: pfc_default_map[priority]}) -%}
+        {%- endif -%}
+      {%- endfor -%}
+      {{ map }}
+    # Ports with LLDP receive or transmit on.
+    pfc_ports_any_on: >-
+      {{ pfc_state.lldp_ports | dict2items |
+         selectattr("value.rx") | map(attribute="key") | list |
+         union(pfc_state.lldp_ports | dict2items |
+               selectattr("value.tx") | map(attribute="key") | list) }}
+    # Ports with both on.
+    pfc_ports_both_on: >-
+      {{ pfc_state.lldp_ports | dict2items |
+         selectattr("value.rx") | selectattr("value.tx") |
+         map(attribute="key") | list }}
+    # select/reject keep the order of the first list: members must change
+    # Eth1/9/n before Eth1/10/n, so each LAG keeps an untouched member.
+    pfc_others_on: "{{ pfc_ports_any_on | reject('in', pfc_members) | list }}"
+    pfc_members_on: "{{ pfc_members | select('in', pfc_ports_any_on) | list }}"
+    pfc_members_not_fully_on: "{{ pfc_members | reject('in', pfc_ports_both_on) | list }}"
+    pfc_lags_admin_on: >-
+      {{ pfc_state.pfc_lag_admin | dict2items | selectattr("value") | map(attribute="key") | list }}
+  ansible.builtin.set_fact:
+    pfc_plan: >-
+      {%- set plan = {} -%}
+      {%- if pfc_enabled -%}
+        {#- Global LLDP still off: turn every port off first, so enabling it
+            starts nothing. Then the members come back one at a time. -#}
+        {%- if not pfc_state.lldp_global -%}
+          {%- set _ = plan.update({
+            "lldp_ports_off": pfc_others_on + pfc_members_on,
+            "lldp_global_on": true,
+            "lldp_members_on": pfc_members,
+          }) -%}
+        {%- else -%}
+          {%- set _ = plan.update({
+            "lldp_ports_off": pfc_others_on,
+            "lldp_global_on": false,
+            "lldp_members_on": pfc_members_not_fully_on,
+          }) -%}
+        {%- endif -%}
+        {%- set _ = plan.update({
+          "lldp_members_off": [],
+          "lldp_global_off": false,
+          "ets_bandwidth": pfc_ets_bandwidth if pfc_state.ets_bandwidth != pfc_ets_bandwidth else [],
+          "pfc_global_on": not pfc_state.pfc_global,
+          "pfc_global_off": false,
+          "priorities_on": [pfc_priority] | reject("in", pfc_state.pfc_priorities) | list,
+          "priorities_off": pfc_state.pfc_priorities | reject("in", [pfc_priority]) | list,
+          "lags_on": pfc_lags | reject("in", pfc_lags_admin_on) | list,
+          "lags_off": [],
+        }) -%}
+      {%- else -%}
+        {#- Turn LLDP off on the members one at a time before the global
+            switch, so the X710s drop their DCB config one port at a time. -#}
+        {%- set _ = plan.update({
+          "lldp_ports_off": [],
+          "lldp_global_on": false,
+          "lldp_members_on": [],
+          "lldp_members_off": pfc_members_on if pfc_state.lldp_global else [],
+          "lldp_global_off": pfc_state.lldp_global,
+          "ets_bandwidth": [25, 25, 25, 25] if pfc_state.ets_bandwidth != [25, 25, 25, 25] else [],
+          "pfc_global_on": false,
+          "pfc_global_off": pfc_state.pfc_global,
+          "priorities_on": [],
+          "priorities_off": pfc_state.pfc_priorities,
+          "lags_on": [],
+          "lags_off": pfc_lags | select("in", pfc_lags_admin_on) | list,
+        }) -%}
+      {%- endif -%}
+      {%- set remap = [] -%}
+      {%- for lag in pfc_lags -%}
+        {%- set current = pfc_state.prio_maps[lag] | default({}) -%}
+        {%- set lag_commands = [] -%}
+        {%- for priority in range(8) if current[priority] | default(-1) != pfc_desired_map[priority] -%}
+          {%- if pfc_desired_map[priority] == pfc_default_map[priority] -%}
+            {%- set _ = lag_commands.append("no vlan map-priority " ~ priority) -%}
+          {%- else -%}
+            {%- set _ = lag_commands.append("vlan map-priority " ~ priority ~ " traffic-class " ~ pfc_desired_map[priority]) -%}
+          {%- endif -%}
+        {%- endfor -%}
+        {%- if lag_commands -%}
+          {%- set _ = remap.extend(["interface port-channel " ~ lag] + lag_commands + ["exit"]) -%}
+        {%- endif -%}
+      {%- endfor -%}
+      {%- set _ = plan.update({"remap_commands": remap}) -%}
+      {%- set _ = plan.update({"pending": (
+        plan.lldp_ports_off | length > 0 or plan.lldp_global_on or
+        plan.lldp_members_on | length > 0 or plan.lldp_members_off | length > 0 or
+        plan.lldp_global_off or plan.ets_bandwidth | length > 0 or
+        plan.pfc_global_on or plan.pfc_global_off or
+        plan.priorities_on | length > 0 or plan.priorities_off | length > 0 or
+        plan.lags_on | length > 0 or plan.lags_off | length > 0 or
+        plan.remap_commands | length > 0
+      )}) -%}
+      {{ plan }}
+
+- name: Show the plan
+  ansible.builtin.debug:
+    var: pfc_plan

@@ -5,10 +5,12 @@
     msg: "{{ sx6036_commands }}"
   when: sx6036_print_only and sx6036_configure_terminal
 
-- name: Run command over SSH # noqa risky-shell-pipe no-changed-when
+- name: Run command over SSH # noqa risky-shell-pipe
   delegate_to: localhost
   register: command
   when: not (sx6036_print_only and sx6036_configure_terminal)
+  # Only configuration sessions change anything.
+  changed_when: sx6036_configure_terminal
   environment:
     SSHPASS: "{{ ansible_password }}"
   vars:

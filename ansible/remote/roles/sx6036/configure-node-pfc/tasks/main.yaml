@@ -1,0 +1,126 @@
+---
+# Lossless class for Ceph on the Kubernetes node LAGs (issue #924).
+#
+# Ceph OSD pods are annotated bandwidth.cilium.io/priority: "3", so Cilium sets
+# skb->priority 3 on their egress and the X710s (i40e with DCB negotiated over
+# LLDP) tag those frames PCP 3. With pfc_enabled the switch puts priority 3 in
+# TC1 and pauses it with PFC when buffers fill, instead of dropping packets
+# from every flow. Everything else stays in TC0.
+#
+# Reads the switch's state and only sends what differs, so reruns change
+# nothing. Changes to node ports go one port at a time. A LAG that was up at
+# the start must still have both members bundled after each change, or the
+# run stops. LAGs that were down (a bench switch, an unplugged node) are
+# changed without waiting or checking.
+#
+# MLNX-OS 3.6 on SwitchX-2 (checked against 3.6.8012 and the 3.6.4006 manual):
+# - DCB settings for LAG members (PFC mode, priority map) live on the
+#   port-channel. Members reject them ("Interface is member in port-channel").
+# - LLDP is per member Ethernet port. Per-port receive/transmit and all TLVs
+#   (including IEEE DCBX) are on by default, and only the global `lldp` switch
+#   is off. Turning LLDP on globally without first turning the ports off would
+#   start DCBX on every port, including the Proxmox host (Eth1/2) and
+#   switch-02 (Po100).
+# - `dcb priority-flow-control enable` asks for a typed "yes" unless forced.
+# - TC0 and TC3 are always lossy, and only TC1/TC2 can be lossless.
+# - There is no PFC watchdog on this release.
+- name: Work out the node LAGs and their members
+  ansible.builtin.set_fact:
+    pfc_lags: "{{ range(1, pfc_node_count | int + 1) | map('string') | list }}"
+    pfc_members: >-
+      {{
+        pfc_node_ports |
+        product(range(1, pfc_node_count | int + 1)) |
+        map("join", "/") |
+        map("regex_replace", "^", "1/") |
+        list
+      }}
+
+- name: Require MLNX-OS 3.6
+  block:
+    - name: Read the firmware version
+      ansible.builtin.include_role:
+        name: ../../roles/sx6036/run-command
+      vars:
+        sx6036_timeout: "{{ pfc_cli_timeout }}"
+        sx6036_fail_on_error: true
+        sx6036_configure_terminal: false
+        sx6036_commands:
+          - show version
+        output_var: pfc_out_version
+    - name: Check the firmware version
+      ansible.builtin.assert:
+        that: pfc_out_version is search("Product release:\\s+3\\.6\\.")
+        fail_msg: >-
+          This role was written against MLNX-OS 3.6 on SwitchX-2. Re-check the
+          command syntax before running it on another release.
+
+- name: Read the current state
+  ansible.builtin.include_tasks: read-state.yaml
+
+# Which LAGs get waited on and checked. Fixed at the start: a LAG that goes
+# down mid-run must fail its check, not drop out of it.
+- name: Record which node LAGs are up
+  ansible.builtin.set_fact:
+    pfc_lags_up: "{{ pfc_lags | intersect(pfc_state.lags_up) }}"
+
+- name: Plan the changes
+  ansible.builtin.include_tasks: plan.yaml
+
+- name: Apply the plan
+  when: pfc_plan.pending
+  block:
+    - name: Back up the running config
+      when: not sx6036_print_only
+      block:
+        - name: Read the running config
+          ansible.builtin.include_role:
+            name: ../../roles/sx6036/run-command
+          vars:
+            sx6036_timeout: "{{ pfc_cli_timeout }}"
+            sx6036_fail_on_error: true
+            sx6036_configure_terminal: false
+            sx6036_commands:
+              - enable
+              - show running-config
+            output_var: pfc_running_config
+        - name: Save the running config locally
+          delegate_to: localhost
+          block:
+            - name: Create the backup directory
+              ansible.builtin.file:
+                path: "{{ pfc_backup_dir }}"
+                state: directory
+                mode: u=rwx,g=,o=
+            - name: Write the backup
+              ansible.builtin.copy:
+                content: "{{ pfc_running_config }}"
+                dest: >-
+                  {{ pfc_backup_dir }}/running-config-{{
+                    lookup("ansible.builtin.pipe", "date -u +%Y%m%dT%H%M%SZ")
+                  }}.txt
+                mode: u=rw,g=,o=
+
+    - name: Turn PFC on
+      ansible.builtin.include_tasks: enable.yaml
+      when: pfc_enabled
+
+    - name: Turn PFC off
+      ansible.builtin.include_tasks: disable.yaml
+      when: not pfc_enabled
+
+    - name: Re-read the state
+      ansible.builtin.include_tasks: read-state.yaml
+      when: not sx6036_print_only
+
+    - name: Re-plan
+      ansible.builtin.include_tasks: plan.yaml
+      when: not sx6036_print_only
+
+    - name: Require the switch to have converged
+      ansible.builtin.assert:
+        that: not pfc_plan.pending
+        fail_msg: >-
+          The switch still differs from the desired state after applying the
+          plan. See "Show the plan" above for what's left.
+      when: not sx6036_print_only

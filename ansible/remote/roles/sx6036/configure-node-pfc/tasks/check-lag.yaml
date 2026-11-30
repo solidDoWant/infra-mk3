@@ -1,0 +1,30 @@
+---
+# Assert that node LAG Po<pfc_check_lag> still has both members bundled
+# ("(P)") if it was up when the run started. Stops the run otherwise, before
+# the next port is touched. LAGs that were down (a bench switch, an unplugged
+# node) aren't checked.
+- name: Check Po{{ pfc_check_lag }}
+  when: pfc_check_lag in pfc_lags_up
+  block:
+    - name: Read the LAG state for Po{{ pfc_check_lag }}
+      ansible.builtin.include_role:
+        name: ../../roles/sx6036/run-command
+      vars:
+        sx6036_timeout: "{{ pfc_cli_timeout }}"
+        sx6036_fail_on_error: true
+        sx6036_configure_terminal: false
+        sx6036_commands:
+          - show interfaces port-channel summary
+        output_var: pfc_out_lacp_now
+
+    - name: Require both members of Po{{ pfc_check_lag }} to be bundled
+      vars:
+        pfc_lag_line: >-
+          {{ pfc_out_lacp_now | regex_search("(?m)^\\s*\\d+\\s+Po" ~ pfc_check_lag ~ "\\(.*$") | default("", true) }}
+      ansible.builtin.assert:
+        that:
+          - pfc_lag_line is search("Po" ~ pfc_check_lag ~ "\\(U\\)")
+          - pfc_lag_line | regex_findall("Eth\\S+\\(P\\)") | length == 2
+        fail_msg: >-
+          Po{{ pfc_check_lag }} lost a member: "{{ pfc_lag_line | trim }}".
+          Stop and investigate, or converge back with -e pfc_enabled=false.
