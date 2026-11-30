@@ -10,15 +10,27 @@
     output_var: interface_info
   changed_when: false
 
-- name: Get interface channel _ group info
+- name: Get interface LACP info
   ansible.builtin.import_role:
     name: ../../../roles/sx6036/run-command
   vars:
     interface_address: *addr
     sx6036_configure_terminal: false
     sx6036_commands:
-      - show lacp interfaces ethernet {{ interface_address }} | include Channel
-    output_var: interface_channel_group
+      - show lacp interfaces ethernet {{ interface_address }}
+    output_var: interface_lacp
+  changed_when: false
+
+# Lists access VLAN and allowed VLANs per interface. LAG members have no row:
+# their VLANs come from the port-channel.
+- name: Get switchport info
+  ansible.builtin.import_role:
+    name: ../../../roles/sx6036/run-command
+  vars:
+    sx6036_configure_terminal: false
+    sx6036_commands:
+      - show interfaces switchport
+    output_var: interface_switchport
   changed_when: false
 
 - name: Set interface facts
@@ -40,17 +52,30 @@
       {{ fact[0] }}: {{ fact[1:] | join(":") | to_yaml }}
       {% endfor %}
     info_raw_facts: "{{ info_fact_yaml | from_yaml }}"
+    # "Eth1/2  trunk  N/A  1, 100, 200" (mode, access VLAN, allowed VLANs,
+    # which can wrap onto indented continuation lines).
+    switchport_row: >-
+      {{
+        (interface_switchport |
+          regex_findall("(?m)^Eth" ~ interface_address ~ "\s+(\S+)\s+(\S+)[ \t]*(.*(?:\n[ \t]{20,}\S.*)*)") +
+          [[]]) |
+        first | list
+      }}
     full_fact: |
       interfaces:
         ethernet:
           "{{ interface_address }}":
-            enabled: {{ info_raw_facts['Admin state'] == 'Enabled' | to_yaml }}
+            enabled: {{ (info_raw_facts['Admin state'] == 'Enabled') | to_yaml }}
             description: |-
               {{ info_raw_facts['Description'] if info_raw_facts['Description'] != "N\A" else '' }}
             mtu: {{ info_raw_facts['MTU'] | split(' ') | first }}
             speed: {{ info_raw_facts['Actual speed'] | split(' ') | first }}000
             switchport_mode: "{{ info_raw_facts['Switchport mode'] }}"
-            channel_group: {{ interface_channel_group | split(': ') | last }}
+            channel_group: {{ (interface_lacp | regex_findall("Channel Group:\s*(\d+)") + ["null"]) | first }}
+            lacp_rate_fast: {{ interface_lacp is search("LACP Rate:\s*Fast") }}
+            switchport_listed: {{ switchport_row | length > 0 }}
+            access_vlan: {{ switchport_row[1] | int if switchport_row[1:2] | select("match", "^\d+$") | list else "null" }}
+            allowed_vlans: {{ switchport_row[2:3] | join | regex_findall("\d+") | map("int") | list | to_json }}
   changed_when: false
 
 # Set properties that need changed
@@ -95,7 +120,10 @@
       - interface ethernet {{ interface_address }}
       - switchport access vlan {{ untagged_vlan }}
       - exit
-  when: untagged_vlan is defined
+  when:
+    - untagged_vlan is defined
+    - sx6036_facts.interfaces.ethernet[interface_address].switchport_listed
+    - sx6036_facts.interfaces.ethernet[interface_address].access_vlan != untagged_vlan | int
 
 - name: Set tagged VLAN IDs
   ansible.builtin.import_role:
@@ -103,10 +131,16 @@
   vars:
     interface_address: *addr
     switchport_mode: *spm
+    missing_vlans: >-
+      {{
+        tagged_vlans
+        if "all" in tagged_vlans else
+        tagged_vlans | map("int") | reject("in", sx6036_facts.interfaces.ethernet[interface_address].allowed_vlans) | list
+      }}
     allow_vlan_commands: >-
       {{
-        tagged_vlans |
-        map("regex_replace", "^(.*)$", "switchport " ~ switchport_mode ~ " allowed-vlan add \1") |
+        missing_vlans | map("string") |
+        map("regex_replace", "^", "switchport " ~ switchport_mode ~ " allowed-vlan add ") |
         list
       }}
     sx6036_commands: >-
@@ -115,7 +149,10 @@
         allow_vlan_commands +
         ["exit"]
       }}
-  when: tagged_vlans is defined and tagged_vlans | length > 0
+  when:
+    - tagged_vlans is defined and tagged_vlans | length > 0
+    - sx6036_facts.interfaces.ethernet[interface_address].switchport_listed
+    - missing_vlans | length > 0
 
 - name: Set MTU
   ansible.builtin.import_role:
@@ -172,7 +209,7 @@
       sx6036_facts.interfaces.ethernet[interface_address].channel_group is none
     ) or (
       channel_group is defined and
-      channel_group != sx6036_facts.interfaces.ethernet[interface_address].channel_group
+      channel_group | int != sx6036_facts.interfaces.ethernet[interface_address].channel_group
     )
 
 - name: Set LACP rate
@@ -185,7 +222,9 @@
       - >-
         {{ "no" if not fast_lacp }} lacp rate fast
       - exit
-  when: channel_group is defined
+  when:
+    - channel_group is defined
+    - fast_lacp != sx6036_facts.interfaces.ethernet[interface_address].lacp_rate_fast
 
 - name: Enable port
   ansible.builtin.import_role:

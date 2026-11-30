@@ -5,6 +5,19 @@
     gather_subset:
       - date_time
 
+# "Time:       00:18:03", "Date:       2026/11/30", "Time zone:  UTC (Etc/UTC)"
+- name: Get the switch's clock
+  ansible.builtin.import_role:
+    name: ../../../roles/sx6036/run-command
+  vars:
+    sx6036_configure_terminal: false
+    sx6036_commands:
+      - show clock
+    output_var: switch_clock
+  changed_when: false
+
+# Only set the clock when the timezone differs or it has drifted. Setting it
+# every run made each run report (and save) a change.
 - name: Set current date/time
   ansible.builtin.import_role:
     name: ../../../roles/sx6036/run-command
@@ -15,3 +28,22 @@
     sx6036_commands:
       - clock timezone {{ ansible_date_time.tz }}
       - clock set {{ datetime }}
+    switch_timezone: >-
+      {{ (switch_clock | regex_findall("Time zone:\s*(\S+)") + [""]) | first }}
+    # The switch's wall clock, e.g. "2026/11/30 00:18:03". Only comparable
+    # with the controller's when the timezones match (checked first below).
+    switch_wall_clock: >-
+      {{
+        (switch_clock | regex_findall("Date:\s*(\S+)") + ["1970/01/01"]) | first ~ " " ~
+        (switch_clock | regex_findall("Time:\s*(\S+)") + ["00:00:00"]) | first
+      }}
+    switch_drift_seconds: >-
+      {{
+        (
+          (switch_wall_clock | to_datetime("%Y/%m/%d %H:%M:%S")) -
+          ((ansible_date_time.date ~ " " ~ ansible_date_time.time) | to_datetime("%Y-%m-%d %H:%M:%S"))
+        ).total_seconds() | abs
+      }}
+  when: >-
+    switch_timezone != ansible_date_time.tz or
+    switch_drift_seconds | float > update_clock_max_drift_seconds

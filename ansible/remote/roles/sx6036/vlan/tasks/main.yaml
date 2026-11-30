@@ -1,4 +1,16 @@
 ---
+# "show vlan" rows: "<id>  <name, padded>  <ports, may wrap>". Names can
+# contain single spaces ("User devices").
+- name: Get VLANs
+  ansible.builtin.import_role:
+    name: ../../../roles/sx6036/run-command
+  vars:
+    sx6036_configure_terminal: false
+    sx6036_commands:
+      - show vlan
+    output_var: vlan_table
+  changed_when: false
+
 - name: Deploy VLAN
   ansible.builtin.import_role:
     name: ../../../roles/sx6036/run-command
@@ -7,8 +19,11 @@
       - vlan {{ vlan_id }}
       - name "{{ vlan_name }}"
       - exit
-    newline_regex:
-      \n
+    current_vlan_name: >-
+      {{ (vlan_table | regex_findall("(?m)^" ~ vlan_id ~ "\s+(.+?)(?:\s{2,}.*)?$") + [none]) | first }}
+  when:
+    - state == "present"
+    - current_vlan_name != vlan_name
 
 - name: Destroy VLAN
   ansible.builtin.import_role:
@@ -16,4 +31,6 @@
   vars:
     sx6036_commands:
       - no vlan {{ vlan_id }}
-  when: state == "absent"
+  when:
+    - state == "absent"
+    - vlan_table is search("(?m)^" ~ vlan_id ~ "\s")

@@ -50,18 +50,54 @@
         username: admin
         public_rsa_key: |-
           {{ lookup('ansible.builtin.file', ssh_public_key_path) }}
-    - name: Configure miscellaneous settings
-      role: ../../roles/sx6036/run-command
+  tasks:
+    # One `show` per setting; only the settings that differ are sent.
+    - name: Read the miscellaneous settings
+      ansible.builtin.include_role:
+        name: ../../roles/sx6036/run-command
       vars:
+        sx6036_configure_terminal: false
         sx6036_commands:
-          - hostname {{ hostname }}
+          - "{{ item.command }}"
+        output_var: "misc_{{ item.name }}"
+      loop:
+        # Filtered: run-command trims its output up to the first ">", and the
+        # host mappings below "Hostname:" contain "-->".
+        - name: hosts
+          command: show hosts | include Hostname
+        - name: lacp
+          command: show lacp
+        - name: load_balance
+          command: show interfaces port-channel load-balance
+        - name: banner
+          command: show banner
+      loop_control:
+        label: "{{ item.command }}"
+
+    - name: Configure miscellaneous settings
+      ansible.builtin.include_role:
+        name: ../../roles/sx6036/run-command
+      vars:
+        misc_commands:
+          - command: hostname {{ hostname }}
+            current: >-
+              {{ misc_hosts is search('(?m)^Hostname:\s*' ~ hostname ~ '\s*$') }}
           # Enable LACP
-          - lacp
+          - command: lacp
+            current: >-
+              {{ misc_lacp is search('Admin Status:\s*enabled') }}
           # Balance packets based on L3/L4 information, to (hopefully) evenly spread it
           # across links
-          - port-channel load-balance ethernet source-destination-ip source-destination-port
-          # Remove the SSH login banner
-          - banner login-remote ""
+          - command: port-channel load-balance ethernet source-destination-ip source-destination-port
+            current: >-
+              {{ misc_load_balance is search('(?m)^\s*source-destination-ip, source-destination-port\s*$') }}
+          # Remove the SSH login banner. "show banner" lists it under "Network login:".
+          - command: banner login-remote ""
+            current: >-
+              {{ (misc_banner | regex_findall('(?s)Network login:\n(.*?)\n\s*Logout:') + ['x']) | first | trim == '' }}
+        sx6036_commands: >-
+          {{ misc_commands | rejectattr("current") | map(attribute="command") | list }}
+      when: sx6036_commands | length > 0
 
 - name: Update credentials
   hosts: sx6036
@@ -106,7 +142,21 @@
   hosts: sx6036
   gather_facts: false
   tasks:
-    - ansible.builtin.include_role:
+    # The running config holds secrets, so the read isn't logged. This is also
+    # the address Ansible connects through, so it's only re-sent when missing.
+    - name: Read the running config
+      ansible.builtin.include_role:
+        name: ../../roles/sx6036/run-command
+      vars:
+        sx6036_configure_terminal: false
+        sx6036_commands:
+          - enable
+          - show running-config
+        output_var: mgmt_running_config
+      no_log: true
+
+    - name: Configure the in-band management interface
+      ansible.builtin.include_role:
         name: ../../roles/sx6036/run-command
       vars:
         sx6036_commands:
@@ -120,6 +170,14 @@
           - ip address {{ inband_mgmt_ip }} /{{ inband_mgmt_subnet }}
           - exit
           - ip route 0.0.0.0 0.0.0.0 {{ inband_mgmt_gateway }}
+        # How the running config shows the commands above.
+        mgmt_expected_lines:
+          - ip l3
+          - interface vlan 100
+          - interface vlan 100 ip address {{ inband_mgmt_ip }}/{{ inband_mgmt_subnet }} primary
+          - ip route vrf default 0.0.0.0/0 {{ inband_mgmt_gateway }}
+        mgmt_current_lines: "{{ mgmt_running_config.splitlines() | map('trim') | list }}"
+      when: mgmt_expected_lines | reject("in", mgmt_current_lines) | list | length > 0
 
 - name: Configure Brocade ICX 7250 ports
   hosts: sx6036

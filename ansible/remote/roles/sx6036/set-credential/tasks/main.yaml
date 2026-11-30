@@ -1,4 +1,37 @@
 ---
+# The switch doesn't show password hashes (no "username" lines in
+# `show running-config`), and password_hash picks a new salt every run, so
+# hashes can't be compared. Check the password the way the switch does
+# instead: try a password-only login with it. A wrong password just fails the
+# login, and the password is then set. What counts is ssh's own
+# "Authenticated to" line (-v): the remote command's exit status doesn't, since
+# some users (xmladmin, xmluser) have no CLI.
+- name: Check whether the password already works
+  delegate_to: localhost
+  ansible.builtin.command:
+    # ssh uses the first value given for an option, so these come before the
+    # common args (the switch's legacy algorithms), which may set BatchMode.
+    argv: >-
+      {{
+        [
+          "sshpass", "-e", "ssh",
+          "-o", "BatchMode=no",
+          "-o", "PubkeyAuthentication=no",
+          "-o", "PreferredAuthentications=password,keyboard-interactive",
+          "-o", "NumberOfPasswordPrompts=1",
+          "-o", "ConnectTimeout=10",
+          "-v",
+        ] +
+        (ansible_ssh_common_args | default("")).split() +
+        [username ~ "@" ~ inventory_hostname, "exit"]
+      }}
+  environment:
+    SSHPASS: "{{ password }}"
+  register: password_check
+  changed_when: false
+  failed_when: false
+  no_log: true
+
 - name: Set the password
   ansible.builtin.import_role:
     name: ../../../roles/sx6036/run-command
@@ -6,3 +39,4 @@
     sx6036_commands:
       # SHA512 hash
       - username {{ username }} password 7 {{ password | password_hash }}
+  when: password_check.stderr is not search("Authenticated to ")

@@ -9,6 +9,17 @@
     output_var: interface_info
   changed_when: false
 
+# Lists access VLAN and allowed VLANs per interface, including port-channels.
+- name: Get switchport info
+  ansible.builtin.import_role:
+    name: ../../../roles/sx6036/run-command
+  vars:
+    sx6036_configure_terminal: false
+    sx6036_commands:
+      - show interfaces switchport
+    output_var: interface_switchport
+  changed_when: false
+
 - name: Set interface facts
   ansible.builtin.set_fact:
     sx6036_facts: "{{ full_fact | from_yaml }}"
@@ -27,6 +38,15 @@
       {{ fact[0] }}: {{ fact[1:] | join(":") | to_yaml }}
       {% endfor %}
     info_raw_facts: "{{ info_fact_yaml | from_yaml }}"
+    # "Po100  trunk  N/A  1, 100, 200" (mode, access VLAN, allowed VLANs,
+    # which can wrap onto indented continuation lines).
+    switchport_row: >-
+      {{
+        (interface_switchport |
+          regex_findall("(?m)^Po" ~ channel_group ~ "\s+(\S+)\s+(\S+)[ \t]*(.*(?:\n[ \t]{20,}\S.*)*)") +
+          [[]]) |
+        first | list
+      }}
     full_fact: |
       interfaces:
         port_channel:
@@ -37,6 +57,8 @@
             mtu: {{ (info_raw_facts['MTU'] | default('')) | split(' ') | first }}
             switchport_mode: "{{ info_raw_facts['Switchport mode'] | default('') }}"
             lacp_individual_mode_enabled: {{ (info_raw_facts['lacp-individual mode'] | default('')) == "Enabled" }}
+            access_vlan: {{ switchport_row[1] | int if switchport_row[1:2] | select("match", "^\d+$") | list else "null" }}
+            allowed_vlans: {{ switchport_row[2:3] | join | regex_findall("\d+") | map("int") | list | to_json }}
   changed_when: false
 
 # Set properties that need changed
@@ -90,17 +112,25 @@
       - interface port-channel {{ channel_group }}
       - switchport access vlan {{ untagged_vlan }}
       - exit
-  when: untagged_vlan is defined
+  when:
+    - untagged_vlan is defined
+    - sx6036_facts.interfaces.port_channel[channel_group | string].access_vlan != untagged_vlan | int
 
 - name: Set tagged VLAN IDs
   ansible.builtin.import_role:
     name: ../../../roles/sx6036/run-command
   vars:
     switchport_mode: *spm
+    missing_vlans: >-
+      {{
+        tagged_vlans
+        if "all" in tagged_vlans else
+        tagged_vlans | map("int") | reject("in", sx6036_facts.interfaces.port_channel[channel_group | string].allowed_vlans) | list
+      }}
     allow_vlan_commands: >-
       {{
-        tagged_vlans |
-        map("regex_replace", "^(.*)$", "switchport " ~ switchport_mode ~ " allowed-vlan add \1") |
+        missing_vlans | map("string") |
+        map("regex_replace", "^", "switchport " ~ switchport_mode ~ " allowed-vlan add ") |
         list
       }}
     sx6036_commands: >-
@@ -109,7 +139,9 @@
         allow_vlan_commands +
         ["exit"]
       }}
-  when: tagged_vlans is defined and tagged_vlans | length > 0
+  when:
+    - tagged_vlans is defined and tagged_vlans | length > 0
+    - missing_vlans | length > 0
 
 - name: Set MTU
   ansible.builtin.import_role:
