@@ -29,6 +29,11 @@ spec:
       storageQuota: 30Gi
       retention:
         keepLatestPushed: 3
+      # The project's throwaway experiment namespace pulls the images with its own robot
+      # (spikes/k8s/harbor-pull-robot.yaml in the repository); deleting the namespace
+      # removes it.
+      allowedNamespaces:
+        - mapgen-spike
     docker:
       # Two image builds at most at once, each holding its layers twice (build and export).
       cacheVolumeSize: 30Gi
