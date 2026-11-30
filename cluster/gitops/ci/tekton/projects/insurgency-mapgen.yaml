@@ -1,0 +1,36 @@
+---
+# solidDoWant/insurgency-mapgen: automated Insurgency (2014) checkpoint map generation.
+# CI builds the project's container images (images/ in the repository): the Wine map
+# compiler and the game client's runtime. They hold Valve software, so they go to the
+# private Harbor only.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: ci-project-insurgency-mapgen
+spec:
+  interval: 5m
+  chart:
+    spec:
+      chart: ./cluster/charts/ci/project
+      reconcileStrategy: Revision
+      sourceRef:
+        kind: GitRepository
+        namespace: flux-system
+        name: infra-mk3
+  values:
+    name: insurgency-mapgen
+    # Publishes from master: each image is pushed on master pushes that change it
+    # (.tekton/images/*-push.yaml in the repository).
+    release:
+      refs: "^master$"
+    harbor:
+      # The client image is ~2 GB (Steam client, 32-bit Mesa, VirtualGL), the compiler
+      # image ~1 GB (Wine), and every revision gets its own tag.
+      storageQuota: 30Gi
+      retention:
+        keepLatestPushed: 3
+    docker:
+      # Two image builds at most at once, each holding its layers twice (build and export).
+      cacheVolumeSize: 30Gi
+      registrygate:
+        harborHost: harbor.${SECRET_PUBLIC_DOMAIN_NAME}
