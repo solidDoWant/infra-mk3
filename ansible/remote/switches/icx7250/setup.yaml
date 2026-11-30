@@ -1,4 +1,18 @@
 ---
+# switch-02 (ICX7250, FastIron 08.0.95). Every configuration step compares
+# against the switch's state first and only sends what differs, so a run
+# against a switch that already matches changes nothing.
+#
+# The commscope.icx modules can't read this firmware's state: on a matching
+# switch icx_system, icx_interface and icx_vlan still report changes and
+# re-send everything (including `inline power` on every PoE port). So the
+# play reads `show running-config` and a few `show` commands itself, parses
+# them with the filters in filter_plugins/icx.py, and only calls a module or
+# sends commands when its part of the state differs.
+#
+# Dry run (read-only: in check mode icx_command drops every non-show command
+# and the modules don't push config):
+#   ansible-playbook remote/switches/icx7250/setup.yaml --check --diff
 - name: Load network information
   hosts: icx7250
   gather_facts: false
@@ -27,11 +41,22 @@
   become: true
   vars:
     ssh_public_key_path: ~/.ssh/id_rsa.pub.rfc4716
+    # The switch's SSH server needs these legacy algorithms.
+    icx_ssh_args: >-
+      -o KexAlgorithms=+diffie-hellman-group14-sha1,diffie-hellman-group1-sha1
+      -o HostKeyAlgorithms=+ssh-rsa
+      {{ ansible_ssh_common_args | default("") }}
+    # Set the clock when it's this many seconds off the controller's.
+    icx_clock_max_drift_seconds: 60
   tasks:
     - name: Disable pagination (needed on every session)
       commscope.icx.icx_command:
         commands:
           - skip
+      # In check mode icx_command drops every command that doesn't start with
+      # "show", including this one, and then long outputs page and time out.
+      # It only changes this session's paging, not the config.
+      check_mode: false
 
     - name: Install licenses
       commscope.icx.icx_command:
@@ -43,7 +68,67 @@
       loop: "{{ icx7250_license_commands }}"
       register: license_output
       no_log: true
-      changed_when: '"already installed" not in license_output.stdout | first'
+      # In check mode the install command isn't sent, so there's no output.
+      changed_when: >-
+        not ansible_check_mode and
+        "already installed" not in license_output.stdout | first
+
+    ###########################################################################
+    # Read the state the rest of the play compares against.
+    ###########################################################################
+    # Contains a password hash, so neither the read nor the parse is logged.
+    - name: Read the running config
+      commscope.icx.icx_command:
+        commands:
+          - show running-config
+      register: icx_running_config
+      no_log: true
+    - name: Parse the running config
+      ansible.builtin.set_fact:
+        icx_blocks: "{{ icx_running_config.stdout[0] | icx_config_blocks }}"
+      no_log: true
+
+    # Settings `show running-config` doesn't show (defaults, or not config).
+    - name: Read the rest of the state
+      commscope.icx.icx_command:
+        commands:
+          - show ip ssh config
+          - show ip client-pub-key
+          - show inline power
+          - show clock
+      register: icx_state
+
+    - name: Parse the rest of the state
+      ansible.builtin.set_fact:
+        # "Encryption : aes256-ctr, aes192-ctr, aes128-ctr"
+        icx_ssh_ciphers: >-
+          {{ ((icx_state.stdout[0] | regex_findall("Encryption\s*:\s*(.*)")) + [""]) | first | split(",") | map("trim") | select | list }}
+        # The uploaded key's body, without the RFC 4716 header and comment.
+        icx_client_key: >-
+          {{ icx_state.stdout[1].splitlines() | map("trim") | reject("match", "^(----|Comment:|$)") | join("") }}
+        # "  1/1/1	On 	Off ..." -> {"1/1/1": "On"}
+        icx_poe_admin: >-
+          {{ dict(icx_state.stdout[2] | regex_findall("(?m)^\s*(\d+/\d+/\d+)\s+(On|Off)\s")) }}
+        # "01:27:49.611 Central Mon Nov 30 2026"
+        icx_clock: >-
+          {{ (icx_state.stdout[3] | regex_findall("(\d+:\d+:\d+)\.\d+\s+\S+\s+\w+\s+(\w+\s+\d+\s+\d+)") + [["", ""]]) | first | list }}
+        # Port names, from interface blocks ("port-name X") and from LAG
+        # blocks, where LAG members' names live ('port-name "X" ethernet 1/2/1').
+        icx_port_names: >-
+          {%- set names = {} -%}
+          {%- for header, children in icx_blocks.items() -%}
+            {%- if header is match("interface ethernet ") -%}
+              {%- for child in children if child is match("port-name ") -%}
+                {%- set _ = names.update({header | regex_replace("^interface ", ""): child[10:]}) -%}
+              {%- endfor -%}
+            {%- elif header is match("lag ") -%}
+              {%- for name, port in children | map("regex_findall", '^port-name "(.*)" ethernet (\S+)$') | select | map("first") -%}
+                {%- set _ = names.update({"ethernet " ~ port: name}) -%}
+              {%- endfor -%}
+            {%- endif -%}
+          {%- endfor -%}
+          {{ names }}
+      no_log: true
 
     ###########################################################################
     #########                    !!! IMPORTANT !!!                    #########
@@ -65,6 +150,11 @@
         {{ ansible_ssh_common_args if ansible_ssh_common_args is defined }}
         "{{ ssh_public_key_path }}"
         "{{ ansible_user ~ '@' if ansible_user is defined }}{{ inventory_hostname }}:sshPubKey"
+      vars:
+        local_key: >-
+          {{ lookup("ansible.builtin.file", ssh_public_key_path).splitlines() | map("trim") | reject("match", "^(----|Comment:|$)") | join("") }}
+      when: local_key not in icx_client_key
+
     - name: Disable insecure SSH encryption options
       commscope.icx.icx_command:
         commands:
@@ -72,6 +162,41 @@
           - ip ssh encryption aes-only
           - ip ssh encryption disable-aes-cbc
           - exit
+      # Anything but AES in CTR/GCM mode means one of the two isn't in effect.
+      when: icx_ssh_ciphers | length == 0 or icx_ssh_ciphers | reject("match", "^aes\d+-(ctr|gcm)") | list | length > 0
+      changed_when: true
+
+    # The switch only shows password hashes salted, and icx_user with
+    # update_password: always re-sets the password every run. So check the
+    # password the way the switch does: a password-only login (ssh -v logs
+    # "Authenticated to"). Public keys are skipped: they're shared by all
+    # accounts.
+    - name: Check whether the passwords already work
+      delegate_to: localhost
+      become: false
+      ansible.builtin.command:
+        argv: >-
+          {{
+            [
+              "sshpass", "-e", "ssh",
+              "-o", "BatchMode=no",
+              "-o", "PubkeyAuthentication=no",
+              "-o", "PreferredAuthentications=password,keyboard-interactive",
+              "-o", "NumberOfPasswordPrompts=1",
+              "-o", "ConnectTimeout=10",
+              "-v",
+            ] +
+            icx_ssh_args.split() +
+            [item.key ~ "@" ~ inventory_hostname, "exit"]
+          }}
+      environment:
+        SSHPASS: "{{ item.value.password }}"
+      loop: "{{ icx7250_credentials | dict2items }}"
+      register: icx_password_checks
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      no_log: true
     - name: Update credentials
       vars:
         permissions_map: # Manually pulled from CLI
@@ -80,48 +205,94 @@
           "read-only": 5
           "cloud-user": 6
           "no-syslog-read": 7
+        user: "{{ item.item.key }}"
+        # "username NAME [privilege N] password ..."; privilege 0 isn't shown.
+        current_privilege: >-
+          {{
+            (icx_blocks.keys() |
+              map("regex_findall", "^username " ~ user ~ " (?:privilege (\d+) )?password") |
+              select | map("first") | list + ["missing"]) |
+            first | default("0", true)
+          }}
       commscope.icx.icx_user:
-        name: "{{ item.key }}"
-        configured_password: "{{ item.value.password }}"
-        privilege: "{{ permissions_map[item.value.privilege] }}"
+        name: "{{ user }}"
+        configured_password: "{{ item.item.value.password }}"
+        privilege: "{{ permissions_map[item.item.value.privilege] }}"
         state: present
         update_password: always
       no_log: true
-      loop: "{{ icx7250_credentials | dict2items }}"
+      loop: "{{ icx_password_checks.results }}"
+      when: >-
+        item.stderr is not search("Authenticated to ") or
+        current_privilege | string != permissions_map[item.item.value.privilege] | string
 
+    # `clock set` takes the switch's local time. Setting it from the
+    # controller's local time (UTC in the devcontainer) left the clock off by
+    # the zone offset. Times are worked out in the switch's own zone instead
+    # (filter_plugins/icx.py), so the controller's timezone doesn't matter.
     - name: Update clock
+      vars:
+        switch_now: "{{ icx7250_timezone | icx_now }}"
+        switch_epoch: "{{ icx_clock | icx_clock_epoch(icx7250_timezone) }}"
+        clock_off: >-
+          {{ switch_epoch in ["", "None"] or (switch_now.epoch | int - switch_epoch | int) | abs > icx_clock_max_drift_seconds }}
+        # The switch shows "clock timezone us Central" for "us central".
+        timezone_off: >-
+          {{ ("clock timezone " ~ icx7250_timezone) | lower not in (icx_blocks.keys() | map("lower") | list) or "clock summer-time" not in icx_blocks }}
       block:
-        - name: Load host facts to get the current date/time
-          delegate_to: localhost
-          ansible.builtin.setup:
-            gather_subset:
-              - date_time
-        - name: Set current date/time
+        # First, so the time below is read in the right zone.
+        - name: Set the timezone
           commscope.icx.icx_command:
             commands:
-              - >-
-                clock set
-                {{ ansible_date_time.hour }}:{{ ansible_date_time.minute }}:{{ ansible_date_time.second }}
-                {{ ansible_date_time.month }}-{{ ansible_date_time.day }}-{{ ansible_date_time.year }}
               - configure terminal
               - clock timezone {{ icx7250_timezone }}
               - clock summer-time
+              - exit
+          when: timezone_off
+          changed_when: true
+        - name: Set current date/time
+          commscope.icx.icx_command:
+            commands:
+              - clock set {{ switch_now.time }} {{ switch_now.date }}
+          when: clock_off or timezone_off
+          changed_when: true
+
     - name: Set hostname
       commscope.icx.icx_system:
         hostname: "{{ hostname }}"
+      when: ("hostname " ~ hostname) not in icx_blocks
 
+    # The HTTPS server still presents Brocade's factory certificate
+    # (CN=www.brocade.com, expired 2025-01-01) after `crypto-ssl certificate
+    # generate`, so generation hasn't been taking effect on this firmware.
+    # Until that's fixed this step will keep reporting a change.
+    - name: Read the HTTPS certificate the switch serves
+      delegate_to: localhost
+      become: false
+      ansible.builtin.shell: >-
+        set -o pipefail;
+        openssl s_client -connect {{ inventory_hostname }}:443 </dev/null 2>/dev/null |
+        openssl x509 -noout -subject
+      args:
+        executable: /bin/bash
+      register: icx_https_certificate
+      changed_when: false
+      failed_when: false
+      check_mode: false
     - name: Configure web management
+      vars:
+        factory_certificate: "{{ icx_https_certificate.stdout is search('CN *= *www\\.brocade\\.com') }}"
+        web_commands: >-
+          {{
+            (["no web-management http"] if "no web-management http" not in icx_blocks else []) +
+            (["web-management https"] if "web-management https" not in icx_blocks else []) +
+            (["crypto-ssl certificate generate"] if factory_certificate or icx_https_certificate.rc != 0 else [])
+          }}
       commscope.icx.icx_command:
-        commands:
-          - configure terminal
-          - no web-management http
-          - web-management https
-          - crypto-ssl certificate generate
-          - exit
+        commands: "{{ ['configure terminal'] + web_commands + ['exit'] }}"
+      when: web_commands | length > 0
+      changed_when: true
 
-    - name: Check if jumbo frames are already enabled
-      commscope.icx.icx_facts:
-        gather_subset: config
     - name: Enable jumbo frames
       block:
         - name: Reconfigure switch
@@ -149,7 +320,7 @@
           delay: 30
           until: result.stdout is defined
           timeout: "{{ 2 * 60 * 60 }}"
-      when: not (ansible_net_config | regex_search("^jumbo$", multiline=true))
+      when: '"jumbo" not in icx_blocks'
 
     - name: Configure interface ports
       block:
@@ -161,7 +332,17 @@
           vars:
             power:
               enabled: true
+            port: ethernet 1/{{ item.key }}
+            port_block: "{{ icx_blocks | icx_block('interface ' ~ port ~ '$') | default([], true) }}"
+            # PoE ports report their admin state in `show inline power`.
+            poe_off: >-
+              {{ item.key is match('^1/') and icx_poe_admin[port | regex_replace('^ethernet ', '')] | default('Off') != 'On' }}
+            name_off: >-
+              {{ (item.value.description | default(none)) is not none and icx_port_names[port] | default('') != item.value.description }}
           loop: "{{ network.physical | dict2items }}"
+          when: name_off or poe_off or "disable" in port_block
+        # `ip mtu` defaults to 9216 with jumbo frames on, and FastIron only
+        # shows non-default values.
         - name: Set MTU
           commscope.icx.icx_command:
             commands:
@@ -169,7 +350,13 @@
               - interface ethernet 1/{{ item.key }}
               - ip mtu {{ item.value.mtu | default(9216) }}
               - end
+          vars:
+            port_block: "{{ icx_blocks | icx_block('interface ethernet 1/' ~ item.key ~ '$') | default([], true) }}"
+            current_mtu: >-
+              {{ (port_block | map("regex_findall", "^ip mtu (\d+)$") | select | map("first") | list + ["9216"]) | first | int }}
           loop: "{{ network.physical | dict2items }}"
+          when: current_mtu | int != (item.value.mtu | default(9216)) | int
+          changed_when: true
 
     # The ansible provider is apparently not idempotent for this resource
     # Do a rudementary check to prevent the run from failing if the LAGs
@@ -203,10 +390,15 @@
         commands:
           - configure terminal
           - lag {{ item.value.description }}
-          - lag-mac {{ "2000.0000.%04X" | format(item.key | int) }}
+          - lag-mac {{ lag_mac }}
           - lacp-timeout short
           - end
+      vars:
+        lag_mac: '{{ "2000.0000.%04x" | format(item.key | int) }}'
+        lag_block: "{{ icx_blocks | icx_block('lag \\S+ dynamic id ' ~ item.key ~ '$') | default([], true) }}"
       loop: "{{ network.bonds | dict2items }}"
+      when: ("lag-mac " ~ lag_mac) not in (lag_block | map("lower")) or "lacp-timeout short" not in lag_block
+      changed_when: true
 
     - name: Configure VLANs
       block:
@@ -217,11 +409,13 @@
               - vlan {{ item.key }}
               - pvlan type {{ item.value.pvlan.type }}
               - end
+          vars:
+            vlan_block: "{{ icx_blocks | icx_block('vlan ' ~ item.key ~ '( |$)') | default([], true) }}"
           loop: "{{ network.vlans | dict2items }}"
-          when: item.value.pvlan is defined
-          register: result
-          changed_when: >-
-            result.stdout[2] != 'current private vlan type is same as given private vlan type'
+          when:
+            - item.value.pvlan is defined
+            - ("pvlan type " ~ item.value.pvlan.type) not in vlan_block
+          changed_when: true
         - name: Add interfaces
           vars:
             untagged_interfaces: >-
@@ -244,14 +438,25 @@
                 default([]) |
                 map('regex_replace', '^(.*)$', 'lag \1')
               }}
+            vlan_name: >-
+              {{ (item.value.name | default('')) | replace(' ', '_') }}
+            # "vlan 400 name User_devices by port", or "vlan 510 by port".
+            vlan_header: >-
+              {{ (icx_blocks.keys() | select("match", "vlan " ~ item.key ~ "( |$)") | list + [""]) | first }}
+            vlan_block: "{{ icx_blocks[vlan_header] | default([]) }}"
+            current_name: >-
+              {{ (vlan_header | regex_findall(" name (\S+) by port$") + [""]) | first }}
+            vlan_off: >-
+              {{
+                vlan_header == "" or
+                current_name != vlan_name or
+                vlan_block | icx_vlan_members("untagged") != untagged_interfaces | sort or
+                vlan_block | icx_vlan_members("tagged") != tagged_interfaces | sort or
+                "spanning-tree 802-1w" not in vlan_block
+              }}
           commscope.icx.icx_vlan:
             vlan_id: "{{ item.key }}"
-            name: >-
-              {{
-                (item.value.name | default('')) |
-                replace(' ', '_') |
-                default(omit)
-              }}
+            name: "{{ vlan_name | default(omit, true) }}"
             interfaces:
               name: "{{ untagged_interfaces }}"
               purge: true
@@ -261,6 +466,7 @@
             stp:
               enabled: true
           loop: "{{ network.vlans | dict2items }}"
+          when: vlan_off
         - name: Add PVLAN trunks
           vars:
             setup_cmds:
@@ -285,19 +491,23 @@
                 map('join', ' ') |
                 map('regex_replace', '^(.*)$', 'pvlan pvlan-trunk \1')
               }}
+            vlan_block: "{{ icx_blocks | icx_block('vlan ' ~ item.key ~ '( |$)') | default([], true) }}"
           commscope.icx.icx_command:
             commands: "{{ setup_cmds + trunk_cmds + teardown_cmds }}"
           loop: "{{ network.vlans | dict2items }}"
-          when: item.value.pvlan is defined and item.value.pvlan.type == "primary"
+          when:
+            - item.value.pvlan is defined and item.value.pvlan.type == "primary"
+            - trunk_cmds | reject("in", vlan_block) | list | length > 0
+          changed_when: true
         - name: Check if management interfaces have already been configured
           vars:
             regex: >-
-              {{ 
+              {{
                 item.value.management_interface.ip_address |
                 regex_replace("/.*", "") |
                 regex_escape()
               }}.*ve{{
-                item.key 
+                item.key
               }}
           commscope.icx.icx_command:
             commands:
@@ -325,7 +535,24 @@
             item.value.management_interface is defined and
             result.results[ansible_loop.index0].stdout | first == ""
 
+    # Only save when something changed: the running config then differs from
+    # the startup config ("show configuration"). Both list the config from
+    # "ver ..." to "end".
+    - name: Read the running and startup configs
+      commscope.icx.icx_command:
+        commands:
+          - show running-config
+          - show configuration
+      register: icx_configs
+      no_log: true
     - name: Save config
       commscope.icx.icx_command:
         commands:
           - write memory
+      vars:
+        running: >-
+          {{ icx_configs.stdout[0] | regex_findall("(?s)^.*?(ver .*\nend)") | first | default("running") }}
+        startup: >-
+          {{ icx_configs.stdout[1] | regex_findall("(?s)^.*?(ver .*\nend)") | first | default("startup") }}
+      when: running != startup
+      changed_when: true
