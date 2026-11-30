@@ -1,7 +1,25 @@
 ---
-- name: Set the password
+# "SSH authorized keys:" lists "User admin:" then "Key 1: ssh-rsa AAAA... comment".
+- name: Get the authorized keys
+  ansible.builtin.import_role:
+    name: ../../../roles/sx6036/run-command
+  vars:
+    sx6036_configure_terminal: false
+    # `show ssh client` needs enable mode.
+    sx6036_commands:
+      - enable
+      - show ssh client
+    output_var: ssh_client_info
+  changed_when: false
+
+- name: Set the authorized key
   ansible.builtin.import_role:
     name: ../../../roles/sx6036/run-command
   vars:
     sx6036_commands:
       - ssh client user {{ username }} authorized-key sshv2 "{{ public_rsa_key }}"
+    # The keys listed under this user, up to the next "User ...:" line.
+    user_keys: >-
+      {{ (ssh_client_info | regex_findall("(?s)\n\s*User " ~ username ~ ":\n(.*?)(?=\n\s*User \S+:|$)") + [""]) | first }}
+    key_body: "{{ public_rsa_key.split()[1] | default(public_rsa_key) }}"
+  when: key_body not in user_keys
