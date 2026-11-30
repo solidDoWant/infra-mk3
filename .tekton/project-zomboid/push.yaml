@@ -1,9 +1,15 @@
 ---
-# Builds and pushes the project-zomboid image (pipeline.yaml)
-# to Harbor (infra-mk3/project-zomboid) for pushes to master that change it. It
-# runs as ci-release, the only ServiceAccount registrygate lets push, which the
-# ci-release-pipelineruns admission policy allows only for pushes to the
-# project's release refs (master here).
+# Builds and pushes the project-zomboid image to Harbor (infra-mk3/project-zomboid)
+# for pushes to master that change it. Pipeline-only changes don't trigger it,
+# so they never re-push the running server's tag with a newer game build; the
+# pull request run tests them instead.
+#
+# Only the build task runs as ci-release, the only ServiceAccount registrygate
+# lets push, which the ci-release-pipelineruns admission policy allows only for
+# pushes to the project's release refs (master here). Not the whole run: Tekton
+# gives the run-level ServiceAccount to its affinity assistant pod too, which the
+# ci-release-pods policy refuses, and every task then waits on an assistant that
+# never starts.
 apiVersion: tekton.dev/v1
 kind: PipelineRun
 metadata:
@@ -16,13 +22,83 @@ metadata:
       "container images/project-zomboid/***".pathChanged()
     pipelinesascode.tekton.dev/max-keep-runs: "5"
 spec:
-  pipelineRef:
-    name: project-zomboid
+  # The pipeline is written out in each run (here and in the other
+  # project-zomboid run): Pipelines-as-Code here doesn't inline a pipelineRef to
+  # a Pipeline in .tekton/, so Tekton looks for a cluster Pipeline and the run
+  # fails with CouldntGetPipeline. Tasks come only from ci-tekton through the
+  # cluster resolver.
+  pipelineSpec:
+    params:
+      - name: repo_url
+        type: string
+      - name: revision
+        type: string
+      - name: registry
+        description: Registry and Harbor project the image goes to.
+        type: string
+      - name: target
+        description: The Makefile target to run, "image" to build or "push" to build and push.
+        type: string
+    workspaces:
+      - name: source
+    tasks:
+      - name: clone
+        taskRef:
+          resolver: cluster
+          params:
+            - name: kind
+              value: task
+            - name: name
+              value: git-clone
+            - name: namespace
+              value: ci-tekton
+        params:
+          - name: url
+            value: $(params.repo_url)
+          - name: revision
+            value: $(params.revision)
+        workspaces:
+          - name: output
+            workspace: source
+      - name: build
+        runAfter:
+          - clone
+        taskRef:
+          resolver: cluster
+          params:
+            - name: kind
+              value: task
+            - name: name
+              value: docker
+            - name: namespace
+              value: ci-tekton
+        params:
+          - name: script
+            value: |
+              # The Makefile decides the image name and tag; the CLI image
+              # has no make.
+              apk add --no-cache make >/dev/null
+              cd "container images/project-zomboid"
+              make "$(params.target)" CONTAINER_REGISTRY="$(params.registry)"
+              echo "image: $(make print-image-name CONTAINER_REGISTRY="$(params.registry)")"
+        workspaces:
+          - name: source
+            workspace: source
+  # Pipelines-as-Code fills in the {{ }} values from the event. harbor_host
+  # comes from the Repository (the ci/project chart), so the cluster's domain
+  # stays out of this public repository.
   params:
+    - name: repo_url
+      value: "{{ repo_url }}"
+    - name: revision
+      value: "{{ revision }}"
+    - name: registry
+      value: "{{ harbor_host }}/infra-mk3"
     - name: target
       value: push
-  taskRunTemplate:
-    serviceAccountName: ci-release
+  taskRunSpecs:
+    - pipelineTaskName: build
+      serviceAccountName: ci-release
   # A cold build downloads ~7 GB from Steam.
   timeouts:
     pipeline: 2h
