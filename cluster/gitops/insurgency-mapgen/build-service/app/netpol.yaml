@@ -1,6 +1,7 @@
 ---
 # Selectors and ports follow the chart in solidDoWant/insurgency-mapgen (deploy/chart):
-# controllers `gateway` and `worker`, HTTP on 8080, health on 8081, metrics on 9090.
+# controllers `gateway` and `worker`, HTTP on 8080, health on 8081, metrics on 9090, tbot
+# diagnostics on 4444.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -60,12 +61,15 @@ specs:
           - ports:
               - port: "8080"
                 protocol: TCP
+      # Kubelet probes: the app's health port and the tbot sidecar's.
       - &kubelet_ingress
         fromEntities:
           - host
         toPorts:
           - ports:
               - port: "8081"
+                protocol: TCP
+              - port: "4444"
                 protocol: TCP
       - &metrics_ingress
         fromEndpoints:
