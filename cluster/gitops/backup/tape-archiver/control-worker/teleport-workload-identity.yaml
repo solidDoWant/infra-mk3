@@ -14,7 +14,10 @@ spec:
   spiffe:
     # Per-pod SPIFFE ID so audit logs identify the issuing pod. Templated by
     # Teleport at issuance time from kubernetes join attributes.
-    id: /svc/tape-archiver-control-worker/{{ join.kubernetes.pod.name }}
+    # Escaped for Kyverno: the teleport-cr-mirror policy copies the spec with
+    # variable substitution, which would otherwise read this Teleport template
+    # as its own variable and fail. The mirror in security gets it unescaped.
+    id: /svc/tape-archiver-control-worker/\{{ join.kubernetes.pod.name }}
     jwt:
       extra_claims:
         permissions:
