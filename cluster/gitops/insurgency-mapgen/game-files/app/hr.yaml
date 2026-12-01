@@ -1,0 +1,153 @@
+---
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata:
+  name: insurgency-mapgen-game-files
+spec:
+  interval: 1h
+  url: oci://ghcr.io/bjw-s-labs/helm/app-template
+  ref:
+    tag: 5.3.0
+    digest: sha256:0e13b145656490310ada364d8eb708e5f4f6384c7deb60d3f5f0fa56950ff63a
+  verify:
+    provider: cosign
+    matchOIDCIdentity:
+      - issuer: ^https://token\.actions\.githubusercontent\.com$
+        subject: ^https://github\.com/bjw-s-labs/helm-charts/\.github/workflows/chart-release-steps\.yaml@refs/.+$
+---
+# yaml-language-server: $schema=https://raw.githubusercontent.com/bjw-s-labs/helm-charts/refs/tags/app-template-5.3.0/charts/other/app-template/values.schema.json
+# Game files for the insurgency-mapgen build service (see README.md): the
+# volumes the build service's chart mounts, and the steamcmd Jobs that fill
+# them.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: insurgency-mapgen-game-files
+spec:
+  interval: 5m
+  chartRef:
+    kind: OCIRepository
+    name: insurgency-mapgen-game-files
+  values:
+    defaultPodOptions:
+      dnsConfig:
+        options:
+          - name: ndots
+            value: "1"
+      labels:
+        # Selected by netpol.yaml (Steam egress only).
+        app.kubernetes.io/component: download
+
+    controllers:
+      # The dedicated server (app 237410), anonymous. Workers clone this
+      # volume per pod.
+      download-dedicated-server:
+        type: job
+        job:
+          backoffLimit: 3
+        containers:
+          steamcmd: &steamcmd
+            image:
+              repository: ghcr.io/gameservermanagers/steamcmd
+              tag: ubuntu-24.04@sha256:56b234bcdbe889dd178d5fdd3b33ac1e8b5f14e1fc6d397fa1cbb386012f8033
+            command:
+              - bash
+              - -c
+              - |
+                set -u
+                for attempt in 1 2 3 4 5; do
+                  if steamcmd +force_install_dir /srv/game +login anonymous +app_update 237410 validate +quit < /dev/null; then
+                    du -sh /srv/game
+                    exit 0
+                  fi
+                  echo "attempt $attempt failed, retrying"
+                  sleep 10
+                done
+                exit 1
+            resources:
+              requests:
+                cpu: "1"
+                memory: &steamcmd_memory 2Gi
+              limits:
+                memory: *steamcmd_memory
+
+      # The Windows client (app 222880), whose bin/ has the map compilers. It
+      # needs the project's Steam account: its login is saved on steam-home
+      # by a one-time interactive steamcmd login (README.md).
+      download-client-windows:
+        type: job
+        job:
+          backoffLimit: 3
+        containers:
+          steamcmd:
+            <<: *steamcmd
+            env:
+              STEAM_ACCOUNT:
+                valueFrom:
+                  secretKeyRef:
+                    # Created by hand: the account name is never committed.
+                    name: steam-account
+                    key: STEAM_ACCOUNT
+            command:
+              - bash
+              - -c
+              - |
+                set -u
+                for attempt in 1 2 3 4 5; do
+                  if steamcmd +@sSteamCmdForcePlatformType windows +force_install_dir /srv/game +login "$STEAM_ACCOUNT" +app_update 222880 validate +quit < /dev/null; then
+                    du -sh /srv/game
+                    exit 0
+                  fi
+                  echo "attempt $attempt failed, retrying"
+                  sleep 10
+                done
+                exit 1
+
+    persistence:
+      # ext4 (Ceph RBD): the game's binaries break on 64-bit inode numbers.
+      # The names are the ones the build service's chart mounts.
+      dedicated-server:
+        forceRename: dedicated-server
+        accessMode: ReadWriteOnce
+        storageClass: ssd-replicated-3x
+        # The chart's per-worker clones ask for 30Gi; a clone can't be
+        # smaller than its source.
+        size: 30Gi
+        retain: true
+        advancedMounts:
+          download-dedicated-server:
+            steamcmd:
+              - path: /srv/game
+      client-windows:
+        forceRename: client-windows
+        accessMode: ReadWriteOnce
+        storageClass: ssd-replicated-3x
+        size: 30Gi
+        retain: true
+        advancedMounts:
+          download-client-windows:
+            steamcmd:
+              - path: /srv/game
+      # steamcmd's state, including the Steam account's saved login.
+      steam-home:
+        forceRename: steam-home
+        accessMode: ReadWriteOnce
+        storageClass: ssd-replicated-3x
+        size: 2Gi
+        retain: true
+        advancedMounts:
+          download-client-windows:
+            steamcmd:
+              - path: /root/.local/share/Steam
+      # Build outputs only, never game files. Shared by the gateway and the
+      # workers.
+      build-artifacts:
+        forceRename: build-artifacts
+        accessMode: ReadWriteMany
+        storageClass: ssd-replicated-filesystem
+        size: 50Gi
+        retain: true
+        # Created here, mounted only by the build service: an empty
+        # advancedMounts keeps app-template from mounting it in every pod.
+        advancedMounts:
+          download-dedicated-server: {}
