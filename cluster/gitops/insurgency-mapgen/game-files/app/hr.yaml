@@ -31,6 +31,14 @@ spec:
   # The downloads run as Helm hooks, which Helm waits for. The first full
   # download of both installs takes a while; later runs only validate.
   timeout: 60m
+  # A Steam hiccup fails a download hook and so the release; try again rather
+  # than stall. The volumes are kept either way.
+  install:
+    remediation:
+      retries: 3
+  upgrade:
+    remediation:
+      retries: 3
   values:
     defaultPodOptions:
       dnsConfig:
