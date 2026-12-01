@@ -109,19 +109,23 @@ spec:
               tag: TODO
             args:
               - gateway
-            env: &env
-              MAPGEN_TEMPORAL_ADDRESS: temporal-frontend.data.svc.cluster.local.:7233
-              MAPGEN_TEMPORAL_NAMESPACE: insurgency-mapgen
-              MAPGEN_TASK_QUEUE: mapgen-build
-              # Re-read on every RPC, so tbot's renewals need no restart.
-              MAPGEN_TEMPORAL_API_KEY_FILE: /var/run/teleport/jwt/jwt_svid
-              MAPGEN_TEMPORAL_CA_FILE: /etc/ssl/certs/root-ca.pem
-              MAPGEN_ARTIFACTS_DIR: /artifacts
-            envFrom:
-              - secretRef:
-                  # MAPGEN_BUILD_TOKEN, the bearer token the agents send.
-                  # Created by hand (see game-files/app/README.md).
-                  name: mapgen-build-token
+            # The image's settings (src/mapgen/build in the project).
+            env:
+              TEMPORAL_ADDRESS: temporal-frontend.data.svc.cluster.local.:7233
+              TEMPORAL_NAMESPACE: insurgency-mapgen
+              TEMPORAL_TASK_QUEUE: mapgen-build
+              # The file:// prefix makes the app re-read the JWT on every
+              # RPC, so tbot's renewals need no restart.
+              TEMPORAL_API_KEY: file:///var/run/teleport/jwt/jwt_svid
+              TEMPORAL_TLS: "true"
+              TEMPORAL_TLS_CA_CERT:
+                valueFrom:
+                  secretKeyRef:
+                    name: root-ca-pub-cert
+                    key: ca.pem
+              MAPGEN_GATEWAY_PORT: "8080"
+              # The bearer token the agents send (mapgen-build-token below).
+              MAPGEN_GATEWAY_TOKEN_FILE: /var/run/mapgen/token/token
             ports:
               - name: http
                 containerPort: 8080
@@ -134,8 +138,7 @@ spec:
                 enabled: true
                 custom: true
                 spec:
-                  httpGet:
-                    path: /healthz
+                  tcpSocket:
                     port: health
                   periodSeconds: 10
                   failureThreshold: 6
@@ -169,9 +172,16 @@ spec:
             args:
               - worker
             env:
-              <<: *env
-              MAPGEN_CLIENT_DIR: /srv/client
-              MAPGEN_SERVER_DIR: /srv/server
+              TEMPORAL_ADDRESS: temporal-frontend.data.svc.cluster.local.:7233
+              TEMPORAL_NAMESPACE: insurgency-mapgen
+              TEMPORAL_TASK_QUEUE: mapgen-build
+              TEMPORAL_API_KEY: file:///var/run/teleport/jwt/jwt_svid
+              TEMPORAL_TLS: "true"
+              TEMPORAL_TLS_CA_CERT:
+                valueFrom:
+                  secretKeyRef:
+                    name: root-ca-pub-cert
+                    key: ca.pem
             ports:
               - name: health
                 containerPort: 8081
@@ -250,8 +260,8 @@ spec:
               - path: /etc/tbot
                 readOnly: true
           worker: *tbot_config_mounts
-      # The cluster root CA: tbot checks the Teleport proxy with it, the app
-      # checks the Temporal frontend.
+      # The cluster root CA, for tbot to check the Teleport proxy. The app gets
+      # it as TEMPORAL_TLS_CA_CERT.
       root-ca:
         type: secret
         name: root-ca-pub-cert
@@ -262,10 +272,6 @@ spec:
         advancedMounts:
           gateway: &root_ca_mounts
             tbot:
-              - path: /etc/ssl/certs/root-ca.pem
-                subPath: root-ca.pem
-                readOnly: true
-            app:
               - path: /etc/ssl/certs/root-ca.pem
                 subPath: root-ca.pem
                 readOnly: true
@@ -286,6 +292,16 @@ spec:
               - path: /var/run/secrets/tokens
                 readOnly: true
           worker: *sa_token_mounts
+      # Created by hand (see the PR's manual steps): key `token`.
+      gateway-token:
+        type: secret
+        name: mapgen-build-token
+        defaultMode: 0400
+        advancedMounts:
+          gateway:
+            app:
+              - path: /var/run/mapgen/token
+                readOnly: true
       # Build outputs only, never game files (game-files/app/pvcs.yaml).
       artifacts:
         existingClaim: build-artifacts
@@ -302,7 +318,7 @@ spec:
         advancedMounts:
           worker:
             app:
-              - path: /srv/client
+              - path: /game/client
                 readOnly: true
       # Each worker pod's own writable clone of the dedicated server, so
       # builds never share server state.
@@ -321,8 +337,8 @@ spec:
                   name: dedicated-server
                 resources:
                   requests:
-                    storage: 20Gi
+                    storage: 30Gi
         advancedMounts:
           worker:
             app:
-              - path: /srv/server
+              - path: /game/server
