@@ -90,8 +90,7 @@ spec:
                 memory: *steamcmd_memory
 
       # The Windows client (app 222880), whose bin/ has the map compilers. It
-      # needs the project's Steam account: its login is saved on steam-home
-      # by a one-time interactive steamcmd login (README.md).
+      # needs the project's Steam account (steam-account.sops.yaml).
       download-client-windows:
         type: job
         annotations: *hook
@@ -100,26 +99,17 @@ spec:
         containers:
           steamcmd:
             <<: *steamcmd
-            env:
-              STEAM_ACCOUNT:
-                valueFrom:
-                  secretKeyRef:
-                    # Created by hand: the account name is never committed.
-                    name: steam-account
-                    key: STEAM_ACCOUNT
+            envFrom:
+              # STEAM_ACCOUNT and STEAM_PASSWORD.
+              - secretRef:
+                  name: steam-account
             command:
               - bash
               - -c
               - |
                 set -u
-                # Until the one-time interactive login has saved a login on
-                # steam-home (README.md), skip instead of failing the release.
-                if [ ! -s /root/.local/share/Steam/config/config.vdf ]; then
-                  echo "skipped: no saved Steam login yet, see README.md"
-                  exit 0
-                fi
                 for attempt in 1 2 3 4 5; do
-                  if steamcmd +@sSteamCmdForcePlatformType windows +force_install_dir /srv/game +login "$STEAM_ACCOUNT" +app_update 222880 validate +quit < /dev/null; then
+                  if steamcmd +@sSteamCmdForcePlatformType windows +force_install_dir /srv/game +login "$STEAM_ACCOUNT" "$STEAM_PASSWORD" +app_update 222880 validate +quit < /dev/null; then
                     du -sh /srv/game
                     exit 0
                   fi
@@ -153,17 +143,6 @@ spec:
           download-client-windows:
             steamcmd:
               - path: /srv/game
-      # steamcmd's state, including the Steam account's saved login.
-      steam-home:
-        forceRename: steam-home
-        accessMode: ReadWriteOnce
-        storageClass: ssd-replicated-3x
-        size: 2Gi
-        retain: true
-        advancedMounts:
-          download-client-windows:
-            steamcmd:
-              - path: /root/.local/share/Steam
       # Build outputs only, never game files. Shared by the gateway and the
       # workers.
       build-artifacts:
