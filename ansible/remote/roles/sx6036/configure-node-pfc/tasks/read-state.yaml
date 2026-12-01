@@ -1,0 +1,69 @@
+---
+# Reads everything this role manages into pfc_state. Read-only.
+- name: Read the LAG state
+  ansible.builtin.include_role:
+    name: ../../roles/sx6036/run-command
+  vars:
+    sx6036_timeout: "{{ pfc_cli_timeout }}"
+    sx6036_fail_on_error: true
+    sx6036_configure_terminal: false
+    sx6036_commands:
+      - show interfaces port-channel summary
+    output_var: pfc_out_lacp
+
+- name: Read the LLDP state
+  ansible.builtin.include_role:
+    name: ../../roles/sx6036/run-command
+  vars:
+    sx6036_timeout: "{{ pfc_cli_timeout }}"
+    sx6036_fail_on_error: true
+    sx6036_configure_terminal: false
+    sx6036_commands:
+      - show lldp local
+    output_var: pfc_out_lldp_local
+
+- name: Read the LLDP state per port
+  ansible.builtin.include_role:
+    name: ../../roles/sx6036/run-command
+  vars:
+    sx6036_timeout: "{{ pfc_cli_timeout }}"
+    sx6036_fail_on_error: true
+    sx6036_configure_terminal: false
+    sx6036_commands:
+      - show lldp interfaces
+    output_var: pfc_out_lldp_interfaces
+
+- name: Read the PFC state
+  ansible.builtin.include_role:
+    name: ../../roles/sx6036/run-command
+  vars:
+    sx6036_timeout: "{{ pfc_cli_timeout }}"
+    sx6036_fail_on_error: true
+    sx6036_configure_terminal: false
+    sx6036_commands:
+      - show dcb priority-flow-control
+    output_var: pfc_out_pfc
+
+- name: Read the ETS shares
+  ansible.builtin.include_role:
+    name: ../../roles/sx6036/run-command
+  vars:
+    sx6036_timeout: "{{ pfc_cli_timeout }}"
+    sx6036_fail_on_error: true
+    sx6036_configure_terminal: false
+    sx6036_commands:
+      - show dcb ets
+    output_var: pfc_out_ets
+
+- name: Start the priority map collection
+  ansible.builtin.set_fact:
+    pfc_state_prio_maps: {}
+
+- name: Read the priority map of each node LAG
+  ansible.builtin.include_tasks: read-lag-ets.yaml
+  loop: "{{ pfc_lags }}"
+  loop_control:
+    loop_var: pfc_lag
+
+- name: Parse the state
+  ansible.builtin.include_tasks: parse-state.yaml

@@ -1,0 +1,90 @@
+---
+# Order matters: nothing here changes how traffic is handled until PFC mode
+# is on for a LAG, and DCBX only reaches a node once LLDP is on for its port.
+- name: Turn LLDP off on the ports it shouldn't run on
+  ansible.builtin.include_role:
+    name: ../../roles/sx6036/run-command
+  vars:
+    sx6036_timeout: "{{ pfc_cli_timeout }}"
+    sx6036_fail_on_error: true
+    sx6036_commands: >-
+      {%- set commands = [] -%}
+      {%- for port in pfc_plan.lldp_ports_off -%}
+        {%- set _ = commands.extend(["interface ethernet " ~ port, "no lldp transmit", "no lldp receive", "exit"]) -%}
+      {%- endfor -%}
+      {{ commands }}
+  when: pfc_plan.lldp_ports_off | length > 0
+
+# The first command the switch might reject (the manual documents it in
+# Ethernet context only). If it does, the run stops before PFC is touched.
+- name: Set the priority map on the node LAGs
+  ansible.builtin.include_role:
+    name: ../../roles/sx6036/run-command
+  vars:
+    sx6036_timeout: "{{ pfc_cli_timeout }}"
+    sx6036_fail_on_error: true
+    sx6036_commands: "{{ pfc_plan.remap_commands }}"
+  when: pfc_plan.remap_commands | length > 0
+
+- name: Set the ETS shares
+  ansible.builtin.include_role:
+    name: ../../roles/sx6036/run-command
+  vars:
+    sx6036_timeout: "{{ pfc_cli_timeout }}"
+    sx6036_fail_on_error: true
+    sx6036_commands:
+      - dcb ets tc bandwidth {{ pfc_plan.ets_bandwidth | join(" ") }}
+  when: pfc_plan.ets_bandwidth | length > 0
+
+# `force` skips the "Type 'yes' to confirm" prompt, which the
+# non-interactive CLI can't answer.
+- name: Enable PFC globally
+  ansible.builtin.include_role:
+    name: ../../roles/sx6036/run-command
+  vars:
+    sx6036_timeout: "{{ pfc_cli_timeout }}"
+    sx6036_fail_on_error: true
+    sx6036_commands:
+      - dcb priority-flow-control enable force
+  when: pfc_plan.pfc_global_on
+
+- name: Set the PFC priorities
+  ansible.builtin.include_role:
+    name: ../../roles/sx6036/run-command
+  vars:
+    sx6036_timeout: "{{ pfc_cli_timeout }}"
+    sx6036_fail_on_error: true
+    sx6036_commands: >-
+      {{
+        pfc_plan.priorities_off | map("string") | map("regex_replace", "^", "no dcb priority-flow-control priority ") | map("regex_replace", "$", " enable") | list +
+        pfc_plan.priorities_on | map("string") | map("regex_replace", "^", "dcb priority-flow-control priority ") | map("regex_replace", "$", " enable") | list
+      }}
+  when: (pfc_plan.priorities_off + pfc_plan.priorities_on) | length > 0
+
+- name: Turn PFC mode on, one node LAG at a time
+  ansible.builtin.include_tasks: lag-pfc.yaml
+  vars:
+    pfc_mode_on: true
+  loop: "{{ pfc_plan.lags_on }}"
+  loop_control:
+    loop_var: pfc_lag
+
+# Every port that shouldn't run LLDP has it off by now.
+- name: Enable LLDP globally
+  ansible.builtin.include_role:
+    name: ../../roles/sx6036/run-command
+  vars:
+    sx6036_timeout: "{{ pfc_cli_timeout }}"
+    sx6036_fail_on_error: true
+    sx6036_commands:
+      - lldp
+  when: pfc_plan.lldp_global_on
+
+- name: Turn LLDP on, one node member port at a time
+  ansible.builtin.include_tasks: lldp-member.yaml
+  vars:
+    pfc_lldp_on: true
+    pfc_member_lag: "{{ pfc_member | split('/') | last }}"
+  loop: "{{ pfc_plan.lldp_members_on }}"
+  loop_control:
+    loop_var: pfc_member
