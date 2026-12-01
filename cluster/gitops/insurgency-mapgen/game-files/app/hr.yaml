@@ -28,6 +28,9 @@ spec:
   chartRef:
     kind: OCIRepository
     name: insurgency-mapgen-game-files
+  # The downloads run as Helm hooks, which Helm waits for. The first full
+  # download of both installs takes a while; later runs only validate.
+  timeout: 60m
   values:
     defaultPodOptions:
       dnsConfig:
@@ -43,6 +46,13 @@ spec:
       # volume per pod.
       download-dedicated-server:
         type: job
+        # A hook, not a release resource: it runs after every install and
+        # upgrade (re-created each time, so its spec can change), and an
+        # upgrade re-validates the files. Re-run by hand with
+        # `flux reconcile helmrelease … --force`.
+        annotations: &hook
+          helm.sh/hook: post-install,post-upgrade
+          helm.sh/hook-delete-policy: before-hook-creation
         job:
           backoffLimit: 3
         containers:
@@ -76,6 +86,7 @@ spec:
       # by a one-time interactive steamcmd login (README.md).
       download-client-windows:
         type: job
+        annotations: *hook
         job:
           backoffLimit: 3
         containers:
@@ -93,6 +104,12 @@ spec:
               - -c
               - |
                 set -u
+                # Until the one-time interactive login has saved a login on
+                # steam-home (README.md), skip instead of failing the release.
+                if [ ! -s /root/.local/share/Steam/config/config.vdf ]; then
+                  echo "skipped: no saved Steam login yet, see README.md"
+                  exit 0
+                fi
                 for attempt in 1 2 3 4 5; do
                   if steamcmd +@sSteamCmdForcePlatformType windows +force_install_dir /srv/game +login "$STEAM_ACCOUNT" +app_update 222880 validate +quit < /dev/null; then
                     du -sh /srv/game

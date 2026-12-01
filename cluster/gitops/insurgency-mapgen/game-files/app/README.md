@@ -12,9 +12,12 @@ The build service needs two Insurgency (2014) installs, downloaded by the Jobs i
      `kubectl -n insurgency-mapgen run steam-login --rm -it --overrides=…` mounting
      `steam-home` at `/root/.local/share/Steam`, then `steamcmd +login <account> +quit`
      and the Steam Guard code from email.
-  Then re-run the client download: delete the Job
-  `insurgency-mapgen-game-files-download-client-windows` and run
+  Then re-run the downloads:
   `flux -n insurgency-mapgen reconcile helmrelease insurgency-mapgen-game-files --force`.
+  Until then the client download job skips itself.
+
+The downloads are Helm hooks: they run after every install and upgrade of the
+release, and a forced reconcile runs them again (for example after a game update).
 
 Both are ext4 (Ceph RBD): the game's 32-bit tools and binaries break on 64-bit inode
 numbers (CephFS, XFS). Build artifacts are on CephFS (`build-artifacts`), shared by the
