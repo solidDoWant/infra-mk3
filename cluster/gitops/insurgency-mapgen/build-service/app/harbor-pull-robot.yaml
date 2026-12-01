@@ -1,0 +1,19 @@
+---
+# Pulls the builder image from the insurgency-mapgen Harbor project, which the
+# repository's CI pushes it to (images/builder). harbor-operator creates the
+# robot and writes its credentials to the harbor-pull Secret.
+apiVersion: harbor.soliddowant.dev/v1alpha1
+kind: HarborProjectRobot
+metadata:
+  name: insurgency-mapgen-pull
+spec:
+  projectRef:
+    namespace: ci-insurgency-mapgen
+    name: insurgency-mapgen
+  description: Pulls the builder image for the build service (insurgency-mapgen namespace)
+  permissions:
+    - resource: repository
+      action: pull
+  secret:
+    dockerConfigJSON:
+      name: harbor-pull

@@ -44,6 +44,9 @@ spec:
       # removes it.
       allowedNamespaces:
         - mapgen-spike
+        # The build service pulls the builder image with its own robot
+        # (cluster/gitops/insurgency-mapgen/build-service/app/harbor-pull-robot.yaml).
+        - insurgency-mapgen
     docker:
       # Two image builds at most at once, each holding its layers twice (build and export).
       cacheVolumeSize: 30Gi

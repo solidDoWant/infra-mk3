@@ -1,0 +1,25 @@
+---
+# Game files the build service mounts: the dedicated server (anonymous download) and
+# the Windows client, whose bin/ has Insurgency's map compilers (needs the project's
+# Steam account). Plus the build artifacts volume. See app/README.md.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  namespace: flux-system
+  name: &app_name insurgency-mapgen-game-files
+spec:
+  targetNamespace: insurgency-mapgen
+  commonMetadata:
+    labels:
+      app.kubernetes.io/name: *app_name
+  interval: 5m
+  path: /cluster/gitops/insurgency-mapgen/game-files/app
+  prune: true
+  sourceRef:
+    kind: GitRepository
+    name: infra-mk3
+  # The download Jobs take minutes and the client one waits for a Steam login, so
+  # don't block the build service on them.
+  wait: false
+  dependsOn:
+    - name: rook-ceph-cluster
