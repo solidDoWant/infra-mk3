@@ -1,0 +1,42 @@
+---
+# Scales the worker Deployment on the mapgen-build task-queue backlog, the way
+# media-processor's chart renders its Temporal triggers. The read-only JWT
+# comes from the temporal-keda-auth instance (../../temporal-keda-auth).
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata:
+  name: insurgency-mapgen-temporal
+spec:
+  secretTargetRef:
+    - parameter: apiKey
+      name: insurgency-mapgen-temporal-keda-auth
+      key: jwt_svid
+    - parameter: ca
+      name: root-ca-pub-cert
+      key: ca.pem
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: insurgency-mapgen-worker
+spec:
+  scaleTargetRef:
+    name: insurgency-mapgen-worker
+  minReplicaCount: 0
+  # Two builds at a time: each worker wants 4 cores and 8 GiB.
+  maxReplicaCount: 2
+  pollingInterval: 30
+  # A finished build leaves the queue empty; keep the worker a while for the
+  # next one, since a cold start clones the server volume.
+  cooldownPeriod: 900
+  triggers:
+    - type: temporal
+      metadata:
+        endpoint: temporal-frontend.data.svc.cluster.local.:7233
+        namespace: insurgency-mapgen
+        taskQueue: mapgen-build
+        queueTypes: workflow,activity
+        targetQueueSize: "1"
+        activationTargetQueueSize: "0"
+      authenticationRef:
+        name: insurgency-mapgen-temporal

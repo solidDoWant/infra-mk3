@@ -1,0 +1,328 @@
+---
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata:
+  name: insurgency-mapgen
+spec:
+  interval: 1h
+  url: oci://ghcr.io/bjw-s-labs/helm/app-template
+  ref:
+    tag: 5.3.0
+    digest: sha256:0e13b145656490310ada364d8eb708e5f4f6384c7deb60d3f5f0fa56950ff63a
+  verify:
+    provider: cosign
+    matchOIDCIdentity:
+      - issuer: ^https://token\.actions\.githubusercontent\.com$
+        subject: ^https://github\.com/bjw-s-labs/helm-charts/\.github/workflows/chart-release-steps\.yaml@refs/.+$
+---
+# yaml-language-server: $schema=https://raw.githubusercontent.com/bjw-s-labs/helm-charts/refs/tags/app-template-5.3.0/charts/other/app-template/values.schema.json
+# The insurgency-mapgen build service (solidDoWant/insurgency-mapgen,
+# docs/design/phase-2.md): a gateway the project's agents call, and Temporal
+# workers that compile maps and run nav generation and bot rounds on the
+# game's x64 dedicated server under Wine. Both run the builder image; the
+# command picks the role.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: insurgency-mapgen
+spec:
+  interval: 5m
+  chartRef:
+    kind: OCIRepository
+    name: insurgency-mapgen
+  values:
+    defaultPodOptions:
+      dnsConfig:
+        options:
+          - name: ndots
+            value: "1"
+      imagePullSecrets:
+        # Written by harbor-pull-robot.yaml.
+        - name: harbor-pull
+      labels:
+        # Ingress allow into temporal-frontend:7233.
+        endpoints.netpols.home.arpa/temporal-frontend-client: "true"
+        # Egress allow to the teleport-cluster proxy TLS-routing port.
+        endpoints.netpols.home.arpa/teleport-bot-client: "true"
+
+    serviceAccount:
+      # Named in teleport-token.yaml's allow rule.
+      insurgency-mapgen: {}
+
+    controllers:
+      gateway:
+        serviceAccount:
+          identifier: insurgency-mapgen
+        initContainers:
+          tbot: &tbot
+            # Native sidecar: the app container starts only once tbot runs,
+            # so the JWT exists before the first Temporal call.
+            restartPolicy: Always
+            image:
+              repository: public.ecr.aws/gravitational/tbot-distroless
+              tag: 18.11.13@sha256:188eec5e907f8c6317d526d3330e8cf191749f81cdb3ed95f880a0ed03b0aed4
+            args:
+              - start
+              - --config
+              - /etc/tbot/tbot.yaml
+              - --diag-addr
+              - :4444
+              - --log-format=json
+            env:
+              # The kubernetes join reads the audience-scoped projected token
+              # (sa-token below), not the default ServiceAccount token.
+              KUBERNETES_TOKEN_PATH: /var/run/secrets/tokens/token
+              # Keep all tbot traffic on the proxy's ClusterIP address.
+              TBOT_USE_PROXY_ADDR: "yes"
+            ports:
+              - name: tbot-diag
+                containerPort: 4444
+            probes:
+              liveness: &tbot_probe
+                enabled: true
+                type: HTTP
+                port: tbot-diag
+                path: /livez
+              readiness:
+                <<: *tbot_probe
+                path: /readyz
+            securityContext:
+              readOnlyRootFilesystem: true
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop:
+                  - ALL
+            resources:
+              requests:
+                cpu: 25m
+                memory: 64Mi
+              limits:
+                memory: 64Mi
+        containers:
+          app:
+            image: &image
+              # Built by the project's CI from images/builder and pushed to
+              # the private Harbor only (it holds no game files, but the
+              # project's images all go there). Set once the first image is
+              # published.
+              repository: harbor.${SECRET_PUBLIC_DOMAIN_NAME}/insurgency-mapgen/builder
+              tag: TODO
+            args:
+              - gateway
+            env: &env
+              MAPGEN_TEMPORAL_ADDRESS: temporal-frontend.data.svc.cluster.local.:7233
+              MAPGEN_TEMPORAL_NAMESPACE: insurgency-mapgen
+              MAPGEN_TASK_QUEUE: mapgen-build
+              # Re-read on every RPC, so tbot's renewals need no restart.
+              MAPGEN_TEMPORAL_API_KEY_FILE: /var/run/teleport/jwt/jwt_svid
+              MAPGEN_TEMPORAL_CA_FILE: /etc/ssl/certs/root-ca.pem
+              MAPGEN_ARTIFACTS_DIR: /artifacts
+            envFrom:
+              - secretRef:
+                  # MAPGEN_BUILD_TOKEN, the bearer token the agents send.
+                  # Created by hand (see game-files/app/README.md).
+                  name: mapgen-build-token
+            ports:
+              - name: http
+                containerPort: 8080
+              - name: health
+                containerPort: 8081
+              - name: metrics
+                containerPort: 9090
+            probes:
+              liveness: &app_probe
+                enabled: true
+                custom: true
+                spec:
+                  httpGet:
+                    path: /healthz
+                    port: health
+                  periodSeconds: 10
+                  failureThreshold: 6
+              readiness: *app_probe
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop:
+                  - ALL
+            resources:
+              requests:
+                cpu: 50m
+                memory: &gateway_memory 256Mi
+              limits:
+                memory: *gateway_memory
+
+      worker:
+        # Scaled by scaledobject.yaml (0 to 2) on the mapgen-build backlog.
+        replicas: 0
+        serviceAccount:
+          identifier: insurgency-mapgen
+        pod:
+          # On SIGTERM a worker stops polling and finishes its running
+          # activity; the longest is a 3-round playtest (about 100 minutes).
+          terminationGracePeriodSeconds: 6600
+        initContainers:
+          tbot: *tbot
+        containers:
+          app:
+            image: *image
+            args:
+              - worker
+            env:
+              <<: *env
+              MAPGEN_CLIENT_DIR: /srv/client
+              MAPGEN_SERVER_DIR: /srv/server
+            ports:
+              - name: health
+                containerPort: 8081
+              - name: metrics
+                containerPort: 9090
+            probes:
+              liveness: *app_probe
+              readiness: *app_probe
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop:
+                  - ALL
+            resources:
+              # Wine runs the map compilers and the dedicated server; vvis and
+              # vrad use every core they get. Sized from the spike runs.
+              requests:
+                cpu: "4"
+                memory: &worker_memory 8Gi
+              limits:
+                memory: *worker_memory
+
+    service:
+      gateway:
+        controller: gateway
+        ports:
+          http:
+            port: 8080
+      metrics:
+        controller: gateway
+        ports:
+          metrics:
+            port: 9090
+
+    configMaps:
+      tbot-config:
+        data:
+          # The sidecar joins with the kubernetes method and keeps a JWT-SVID
+          # (permissions ["insurgency-mapgen:write"]) in the shared emptyDir.
+          tbot.yaml: |
+            version: v2
+            proxy_server: teleport-cluster.security.svc.cluster.local:443
+            onboarding:
+              token: insurgency-mapgen
+              join_method: kubernetes
+            storage:
+              type: memory
+            services:
+              - type: workload-identity-jwt
+                selector:
+                  name: insurgency-mapgen
+                audiences:
+                  - temporal.${SECRET_PUBLIC_DOMAIN_NAME}
+                destination:
+                  type: directory
+                  path: /var/run/teleport/jwt
+
+    persistence:
+      tbot-jwt:
+        type: emptyDir
+        advancedMounts:
+          gateway: &jwt_mounts
+            tbot:
+              - path: /var/run/teleport/jwt
+            app:
+              - path: /var/run/teleport/jwt
+                readOnly: true
+          worker: *jwt_mounts
+      tbot-config:
+        type: configMap
+        identifier: tbot-config
+        defaultMode: 0444
+        advancedMounts:
+          gateway: &tbot_config_mounts
+            tbot:
+              - path: /etc/tbot
+                readOnly: true
+          worker: *tbot_config_mounts
+      # The cluster root CA: tbot checks the Teleport proxy with it, the app
+      # checks the Temporal frontend.
+      root-ca:
+        type: secret
+        name: root-ca-pub-cert
+        defaultMode: 0444
+        items:
+          - key: ca.pem
+            path: root-ca.pem
+        advancedMounts:
+          gateway: &root_ca_mounts
+            tbot:
+              - path: /etc/ssl/certs/root-ca.pem
+                subPath: root-ca.pem
+                readOnly: true
+            app:
+              - path: /etc/ssl/certs/root-ca.pem
+                subPath: root-ca.pem
+                readOnly: true
+          worker: *root_ca_mounts
+      # Audience-scoped, short-lived token for tbot's kubernetes join.
+      sa-token:
+        type: custom
+        volumeSpec:
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  expirationSeconds: 600
+                  audience: teleport.${SECRET_PUBLIC_DOMAIN_NAME}
+        advancedMounts:
+          gateway: &sa_token_mounts
+            tbot:
+              - path: /var/run/secrets/tokens
+                readOnly: true
+          worker: *sa_token_mounts
+      # Build outputs only, never game files (game-files/app/pvcs.yaml).
+      artifacts:
+        existingClaim: build-artifacts
+        advancedMounts:
+          gateway:
+            app:
+              - path: /artifacts
+          worker:
+            app:
+              - path: /artifacts
+      # The Windows client: the map compilers in bin/. Workers only.
+      client-windows:
+        existingClaim: client-windows
+        advancedMounts:
+          worker:
+            app:
+              - path: /srv/client
+                readOnly: true
+      # Each worker pod's own writable clone of the dedicated server, so
+      # builds never share server state.
+      server:
+        type: custom
+        volumeSpec:
+          ephemeral:
+            volumeClaimTemplate:
+              spec:
+                accessModes:
+                  - ReadWriteOnce
+                # ext4 RBD: the game breaks on 64-bit inode numbers.
+                storageClassName: ssd-replicated-3x
+                dataSource:
+                  kind: PersistentVolumeClaim
+                  name: dedicated-server
+                resources:
+                  requests:
+                    storage: 20Gi
+        advancedMounts:
+          worker:
+            app:
+              - path: /srv/server
