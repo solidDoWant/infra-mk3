@@ -1,0 +1,31 @@
+---
+# Grants the bot write access on the `insurgency-mapgen` Temporal namespace. Required by
+# both the gateway (StartWorkflowExecution) and the workers (PollTaskQueue,
+# RespondTaskCompleted): Temporal's default authorizer does not recognize a
+# narrower "worker" tier.
+apiVersion: resources.teleport.dev/v1
+kind: TeleportWorkloadIdentityV1
+metadata:
+  name: insurgency-mapgen
+  labels:
+    # Selected by the bot's role (workload_identity_labels) and by tbot's
+    # service.selector. Must stay in sync with both.
+    app: insurgency-mapgen
+spec:
+  spiffe:
+    # Per-pod SPIFFE ID so audit logs identify the issuing pod. Templated by
+    # Teleport at issuance time from kubernetes join attributes.
+    id: /svc/insurgency-mapgen/{{ join.kubernetes.pod.name }}
+    jwt:
+      extra_claims:
+        permissions:
+          - insurgency-mapgen:write
+  rules:
+    allow:
+      - conditions:
+          - attribute: join.kubernetes.service_account.namespace
+            eq:
+              value: insurgency-mapgen
+          - attribute: join.kubernetes.service_account.name
+            eq:
+              value: insurgency-mapgen

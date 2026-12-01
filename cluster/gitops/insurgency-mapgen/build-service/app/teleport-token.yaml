@@ -1,0 +1,14 @@
+---
+apiVersion: resources.teleport.dev/v2
+kind: TeleportProvisionToken
+metadata:
+  name: insurgency-mapgen
+spec:
+  roles:
+    - Bot
+  bot_name: insurgency-mapgen
+  join_method: kubernetes
+  kubernetes:
+    type: in_cluster
+    allow:
+      - service_account: insurgency-mapgen:insurgency-mapgen

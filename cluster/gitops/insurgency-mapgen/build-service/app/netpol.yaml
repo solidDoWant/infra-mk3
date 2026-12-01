@@ -1,0 +1,98 @@
+---
+# Selectors and ports follow the chart in solidDoWant/insurgency-mapgen (deploy/chart):
+# controllers `gateway` and `worker`, HTTP on 8080, health on 8081, metrics on 9090, tbot
+# diagnostics on 4444.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: insurgency-mapgen-build-service
+specs:
+  - description: gateway
+    endpointSelector:
+      matchLabels:
+        app.kubernetes.io/name: insurgency-mapgen
+        app.kubernetes.io/controller: gateway
+        app.kubernetes.io/instance: insurgency-mapgen
+    egress:
+      - &dns_resolution
+        toEndpoints:
+          - matchLabels:
+              io.kubernetes.pod.namespace: networking
+              endpoints.netpols.home.arpa/cluster-dns: "true"
+        toPorts:
+          - ports:
+              - port: "53"
+                protocol: UDP
+              - port: "53"
+                protocol: TCP
+            rules:
+              dns:
+                - matchPattern: "*"
+      - &temporal_frontend_egress
+        toEndpoints:
+          - matchLabels:
+              io.kubernetes.pod.namespace: data
+              app.kubernetes.io/name: temporal
+              app.kubernetes.io/instance: temporal
+              app.kubernetes.io/component: frontend
+        toPorts:
+          - ports:
+              - port: "7233"
+                protocol: TCP
+      - &teleport_proxy_egress
+        toEndpoints:
+          - matchLabels:
+              io.kubernetes.pod.namespace: security
+              app.kubernetes.io/name: teleport-cluster
+              app.kubernetes.io/instance: teleport-cluster
+              app.kubernetes.io/component: proxy
+        toPorts:
+          - ports:
+              - port: tls
+                protocol: TCP
+    ingress:
+      # The agents reach the gateway only through the internal gateway (httproute.yaml).
+      - fromEndpoints:
+          - matchLabels:
+              io.kubernetes.pod.namespace: networking
+              app.kubernetes.io/name: ingress-gateways
+              gateway.networking.k8s.io/gateway-name: internal-gateway
+        toPorts:
+          - ports:
+              - port: "8080"
+                protocol: TCP
+      # Kubelet probes: the app's health port and the tbot sidecar's.
+      - &kubelet_ingress
+        fromEntities:
+          - host
+        toPorts:
+          - ports:
+              - port: "8081"
+                protocol: TCP
+              - port: "4444"
+                protocol: TCP
+      - &metrics_ingress
+        fromEndpoints:
+          - matchLabels:
+              io.kubernetes.pod.namespace: monitoring
+              endpoints.netpols.home.arpa/metrics-scraper: "true"
+        toPorts:
+          - ports:
+              - port: "9090"
+                protocol: TCP
+
+  - description: worker
+    # Compiles with Insurgency's tools under Wine and runs the x64 dedicated server
+    # under Wine in LAN mode for nav generation and bot rounds: no internet needed.
+    endpointSelector:
+      matchLabels:
+        app.kubernetes.io/name: insurgency-mapgen
+        app.kubernetes.io/controller: worker
+        app.kubernetes.io/instance: insurgency-mapgen
+    egress:
+      - *dns_resolution
+      - *temporal_frontend_egress
+      - *teleport_proxy_egress
+    ingress:
+      - *kubelet_ingress
+      - *metrics_ingress

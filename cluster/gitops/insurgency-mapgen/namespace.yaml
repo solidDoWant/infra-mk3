@@ -1,0 +1,14 @@
+---
+# The insurgency-mapgen map generator's build pipeline (solidDoWant/insurgency-mapgen):
+# Temporal workers that compile maps with Insurgency's tools under Wine, generate nav
+# meshes and run bot rounds on the game's dedicated server, and a gateway for the
+# project's agents. Kept apart from tug2 (the community servers): this is bursty,
+# CPU-heavy batch work, it holds the automation Steam account's saved login, and the
+# agents' VM can reach its gateway.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: insurgency-mapgen
+  labels:
+    # The Temporal namespace manager creates the `insurgency-mapgen` Temporal namespace.
+    temporal.home.arpa/enabled: "true"

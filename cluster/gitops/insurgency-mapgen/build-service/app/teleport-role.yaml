@@ -1,0 +1,19 @@
+---
+apiVersion: resources.teleport.dev/v1
+kind: TeleportRoleV7
+metadata:
+  name: insurgency-mapgen-bot
+spec:
+  allow:
+    # Allow the bot to issue JWT-SVIDs for any WorkloadIdentity labeled
+    # app=insurgency-mapgen (the WID resource itself constrains who may receive
+    # the credential, see teleport-workload-identity.yaml).
+    workload_identity_labels:
+      app:
+        - insurgency-mapgen
+    rules:
+      - resources:
+          - workload_identity
+        verbs:
+          - list
+          - read

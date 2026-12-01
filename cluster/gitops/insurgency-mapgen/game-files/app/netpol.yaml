@@ -1,0 +1,52 @@
+---
+# The download Jobs reach Steam's login and content hosts only (the same set the
+# project's spikes needed, solidDoWant/insurgency-mapgen spikes/k8s/netpol.yaml).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: insurgency-mapgen-game-files
+specs:
+  - description: steamcmd downloads
+    endpointSelector:
+      matchLabels:
+        app.kubernetes.io/name: insurgency-mapgen-game-files
+        app.kubernetes.io/component: download
+    egress:
+      - toEndpoints:
+          - matchLabels:
+              io.kubernetes.pod.namespace: networking
+              endpoints.netpols.home.arpa/cluster-dns: "true"
+        toPorts:
+          - ports:
+              - port: "53"
+                protocol: UDP
+              - port: "53"
+                protocol: TCP
+            rules:
+              dns:
+                - matchPattern: "*"
+      - toFQDNs:
+          - matchPattern: "*.steampowered.com"
+          - matchPattern: "*.steamserver.net"
+          - matchPattern: "*.steamcontent.com"
+          - matchPattern: "*.steamstatic.com"
+          - matchPattern: "*.akamai.steamstatic.com"
+          - matchName: fastly.cdn.steampipe.steamcontent.com
+          - matchName: steampipe.akamaized.net
+        toPorts:
+          - ports:
+              - port: "80"
+                protocol: TCP
+              - port: "443"
+                protocol: TCP
+              - port: "27015"
+                endPort: 27050
+                protocol: TCP
+      # steamcmd's connectivity check.
+      - toFQDNs:
+          - matchName: steamconnecttest.com
+          - matchName: test.steampowered.com
+        toPorts:
+          - ports:
+              - port: "80"
+                protocol: TCP
