@@ -68,6 +68,16 @@ spec:
       [osd]
       osd_memory_target_cgroup_limit_ratio = 0.6
     cephClusterSpec:
+      annotations:
+        osd:
+          # Lossless class on switch-01 (#924): Cilium's bandwidth manager sets
+          # skb->priority 3 on the OSDs' egress, and the X710s (i40e with DCB
+          # negotiated over LLDP) tag those frames PCP 3, which the switch maps
+          # to its PFC-paused TC1. Must match pfc_priority in
+          # ansible/remote/switches/sx6036/pfc.yaml. Only covers traffic the
+          # OSD pods send (replication, recovery, replies). Kernel RBD/CephFS
+          # clients send from the host and stay in the normal class.
+          bandwidth.cilium.io/priority: "3"
       labels:
         mgr:
           endpoints.netpols.home.arpa/alertmanager-client: "true"
