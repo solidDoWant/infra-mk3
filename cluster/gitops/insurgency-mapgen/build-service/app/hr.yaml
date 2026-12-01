@@ -70,10 +70,15 @@ spec:
       image: public.ecr.aws/gravitational/tbot-distroless:18.11.13@sha256:188eec5e907f8c6317d526d3330e8cf191749f81cdb3ed95f880a0ed03b0aed4
       tokenAudience: teleport.${SECRET_PUBLIC_DOMAIN_NAME}
     worker:
-      # Phase 3's generation loop keeps up to four builds in flight. Each
-      # worker requests 4 CPU and 8 GiB (the chart's defaults), so four need
-      # 16 CPU and 32 GiB across the nodes.
+      # Phase 3's generation loop keeps up to four builds in flight.
       maxReplicas: 4
+      # Sized from 24 h of real builds (2026-12-01): peak working set 576 MiB,
+      # CPU p90 2.6 cores with bursts to 6.3 (vvis, vrad). Memory request =
+      # limit at ~3.5x the peak for Phase 3's larger maps; no CPU limit, so
+      # compiles still burst.
+      resources:
+        cpu: "2"
+        memory: 2Gi
       keda:
         enabled: true
     volumes:
