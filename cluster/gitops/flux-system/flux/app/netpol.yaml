@@ -20,6 +20,15 @@ specs:
           - ports:
               - port: "443"
                 protocol: TCP
+      # In-cluster OCI sources behind the internal gateway: the private Harbor
+      # (insurgency-mapgen's chart). Its name resolves to the gateway's
+      # private address, which the rule above excludes.
+      - toEndpoints:
+          - matchLabels:
+              io.kubernetes.pod.namespace: networking
+              app.kubernetes.io/name: ingress-gateways
+              gateway.networking.k8s.io/gateway-name: internal-gateway
+        toPorts: *https_ports
       # DNS resolution
       - &to_dns_resolver
         toEndpoints:
