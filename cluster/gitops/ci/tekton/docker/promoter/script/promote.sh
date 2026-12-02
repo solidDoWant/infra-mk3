@@ -130,7 +130,13 @@ spec:
 YAML
     fi
     waited=0
-    until [ "$(kubectl -n "$ns" get pvc "$warm" -o jsonpath='{.status.phase}')" = Bound ]; do
+    until [ "$(kubectl -n "$ns" get pvc "$warm" -o jsonpath='{.status.phase}' 2>/dev/null)" = Bound ]; do
+      # Both replicas act on the same candidate. Once the other one has
+      # promoted it (and deleted the warm-up PVC), stop waiting for it.
+      if [ -z "$(kubectl -n "$ns" get volumesnapshot "$snap" --ignore-not-found \
+          -o jsonpath='{.metadata.labels.ci\.home\.arpa/docker-cache-candidate}')" ]; then
+        continue 2
+      fi
       if [ "$waited" -ge "$WARM_WAIT_SECONDS" ]; then
         log "${ns}: ${warm} not bound after ${WARM_WAIT_SECONDS}s, retrying on the next pass"
         continue 2
