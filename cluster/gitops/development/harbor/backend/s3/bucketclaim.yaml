@@ -7,7 +7,10 @@ spec:
   generateBucketName: *name
   storageClassName: ssd-replicated-object
   additionalConfig:
-    maxObjects: "10000"
+    # Real objects average ~11 MiB, so 256G holds ~23k of them; the object cap sits
+    # above that so size is the limit that binds. 10000 filled up with real layers
+    # on 2026-12-02 (frequent per-commit image pushes) and failed every push.
+    maxObjects: "50000"
     maxSize: 256G
     # The registry leaks S3 multipart uploads: when a layer push dies mid-stream
     # (client abort, 500, quota rejection) the driver never calls
