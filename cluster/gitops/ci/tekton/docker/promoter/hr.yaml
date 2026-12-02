@@ -110,10 +110,20 @@ spec:
                 - ""
               resources:
                 - pods
+              verbs:
+                - get
+                - list
+            # create/delete: the warm-up clone of a new golden (promote.sh).
+            - apiGroups:
+                - ""
+              resources:
                 - persistentvolumeclaims
               verbs:
                 - get
                 - list
+                - create
+                - delete
+            # patch: labelling a warmed snapshot as the golden cache.
             - apiGroups:
                 - snapshot.storage.k8s.io
               resources:
@@ -123,6 +133,7 @@ spec:
                 - list
                 - create
                 - delete
+                - patch
         # Cluster-wide: finding the project namespaces, and the PipelineRun
         # watch it triggers on. PipelineRuns only exist in project namespaces.
         cluster:
