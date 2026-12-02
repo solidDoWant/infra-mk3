@@ -15,6 +15,7 @@ import datetime
 import json
 import os
 import sys
+import urllib.error
 import urllib.request
 
 API = os.environ.get("CI_GITHUB_API_URL", "https://api.github.com")
@@ -48,14 +49,20 @@ def main():
             "details_url": os.environ.get("DETAILS_URL", ""),
             "output": {"title": title, "summary": title, "text": stage.get("report", "")},
         }
+        # The Content-Type matters: without it urllib labels the body as a
+        # form, and githubgate's method-override guard parses it as one and
+        # fails closed (400 invalid_request) on any ';' in a stage's log.
         request = urllib.request.Request(
             f"{API}/repos/{repo}/check-runs",
             data=json.dumps(body).encode(),
             method="POST",
-            headers={"Accept": "application/vnd.github+json"},
+            headers={"Accept": "application/vnd.github+json", "Content-Type": "application/json"},
         )
         try:
             urllib.request.urlopen(request, timeout=30).close()
+        except urllib.error.HTTPError as error:
+            detail = error.read(2000).decode(errors="replace")
+            print(f"check run for {stage['name']} not created: {error}: {detail}", file=sys.stderr)
         except Exception as error:  # noqa: BLE001 - reported, not fatal
             print(f"check run for {stage['name']} not created: {error}", file=sys.stderr)
     if failed:
