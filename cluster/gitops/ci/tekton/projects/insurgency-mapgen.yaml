@@ -41,9 +41,9 @@ spec:
         keepLatestPushed: 10
         # Build workers pull every new builder image, so the chart's 30-day pull window
         # kept every per-commit tag (93 builder tags, 25.8 of 30 GiB on 2026-12-02). Two
-        # days still protects the deployed builder and chart, which are pulled on each
+        # days (now 1: ~280 MiB unique per builder tag, dozens of pushes a day) still protects the deployed builder and chart, which are pulled on each
         # worker start and each Flux reconcile.
-        keepPulledWithinDays: 2
+        keepPulledWithinDays: 1
       # The project's throwaway experiment namespace pulls the images with its own robot
       # (spikes/k8s/harbor-pull-robot.yaml in the repository); deleting the namespace
       # removes it.
