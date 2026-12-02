@@ -35,8 +35,11 @@ spec:
       refs: "^master$"
     harbor:
       # The client image is ~2 GB (Steam client, 32-bit Mesa, VirtualGL), the compiler
-      # image ~1 GB (Wine), and every revision gets its own tag.
-      storageQuota: 30Gi
+      # image ~1 GB (Wine), and every revision gets its own tag. Master pushes a builder
+      # image (~280 MiB of new layers) on dozens of commits a day, all pulled by the build
+      # workers the same day, so the 1-day pull window keeps a whole day of them: 30Gi
+      # filled on 2026-12-02.
+      storageQuota: 100Gi
       retention:
         keepLatestPushed: 10
         # Build workers pull every new builder image, so the chart's 30-day pull window
