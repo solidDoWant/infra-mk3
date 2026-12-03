@@ -107,6 +107,18 @@ spec:
                       operator: NotIn
                       values:
                         - "false"
+                    # Evicting a VM's launcher pod live-migrates the VM rather than restarting
+                    # anything in it. The pod IP changes, which drops every guest TCP connection.
+                    - key: kubevirt.io
+                      operator: NotIn
+                      values:
+                        - virt-launcher
+                    # CNPG rolls its own instances. Lifetime eviction restarted many replicas in one
+                    # pass and refreshed nothing.
+                    - key: cnpg.io/podRole
+                      operator: NotIn
+                      values:
+                        - instance
         # Policy for services with multiple instances
         - name: replicated-pods
           plugins:
