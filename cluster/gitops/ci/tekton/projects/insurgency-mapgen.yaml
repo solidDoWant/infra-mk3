@@ -23,9 +23,10 @@ spec:
     # issue's time. A PR run is ~3 min (4 GiB dind sidecar).
     concurrencyLimit: 6
     quota:
-      # 6 runs at ~5 GiB each, plus two image builds (~3 GiB each).
-      # A ceiling, not a reservation.
-      memory: 40Gi
+      # 6 runs at ~6.5 GiB each (the PR run's dind sidecar outgrew 4 GiB on
+      # 2026-12-03 and is moving to 6 GiB), plus two image builds (~3 GiB
+      # each). A ceiling, not a reservation.
+      memory: 52Gi
       # Up to 3 pods a run (ci, labels, report); image builds add clone,
       # build and affinity-assistant pods.
       pods: 32
