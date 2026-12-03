@@ -73,13 +73,24 @@ spec:
       # fine. The scheduler's default spread constraints don't reach these
       # pods (they only apply to pods of Services and controllers), and they are
       # hard rules.
+      # The second constraint does the same for every Tekton pod (the test runs'
+      # kata VMs included): concurrent runs on one node share physical cores
+      # through SMT and each slows 1.5-2x (insurgency-mapgen #783, 2026-12-03).
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname
           whenUnsatisfiable: ScheduleAnyway
+          nodeTaintsPolicy: Honor
           labelSelector:
             matchLabels:
               ci.home.arpa/docker-task: "true"
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          nodeTaintsPolicy: Honor
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/managed-by: tekton-pipelines
     # No fetching Tasks or Pipelines from outside a repo's own .tekton/
     # directory. The cluster resolver only reads objects already in the
     # cluster. The http resolver has no field here; it's turned off in
