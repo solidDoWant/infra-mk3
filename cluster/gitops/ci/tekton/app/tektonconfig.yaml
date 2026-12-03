@@ -73,17 +73,11 @@ spec:
       # fine. The scheduler's default spread constraints don't reach these
       # pods (they only apply to pods of Services and controllers), and they are
       # hard rules.
-      # The second constraint does the same for every Tekton pod (the test runs'
-      # kata VMs included): concurrent runs on one node share physical cores
-      # through SMT and each slows 1.5-2x (insurgency-mapgen #783, 2026-12-03).
+      # One constraint for every TaskRun pod (the test runs' kata VMs as well as
+      # the docker Task pods): concurrent runs on one node share physical cores
+      # through SMT and each slows 1.5-2x (insurgency-mapgen #783). Kubernetes
+      # rejects two constraints with the same topologyKey and whenUnsatisfiable.
       topologySpreadConstraints:
-        - maxSkew: 1
-          topologyKey: kubernetes.io/hostname
-          whenUnsatisfiable: ScheduleAnyway
-          nodeTaintsPolicy: Honor
-          labelSelector:
-            matchLabels:
-              ci.home.arpa/docker-task: "true"
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname
           whenUnsatisfiable: ScheduleAnyway
