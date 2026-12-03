@@ -89,8 +89,9 @@ spec:
           whenUnsatisfiable: ScheduleAnyway
           nodeTaintsPolicy: Honor
           labelSelector:
-            matchLabels:
-              app.kubernetes.io/managed-by: tekton-pipelines
+            matchExpressions:
+              - key: tekton.dev/taskRun
+                operator: Exists
     # No fetching Tasks or Pipelines from outside a repo's own .tekton/
     # directory. The cluster resolver only reads objects already in the
     # cluster. The http resolver has no field here; it's turned off in
