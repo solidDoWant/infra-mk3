@@ -69,6 +69,21 @@ spec:
           comment: Discord bot, read-only SQL on the stats and saved loadout tables
           # Two pooled connections for query_stats plus one for get_saved_loadouts.
           connectionLimit: 3
+      # insurgency-mapgen's build workers read the stats database (tug2 issue #113) through the
+      # read-only pooler. tug2 documents the mapgen_* views in each server's schema as their
+      # contract (plugins/sourcemod/scripting/mapgen-views.md); the role can read everything,
+      # like stats-api. Its cert is copied into the insurgency-mapgen namespace by the
+      # tug2-mapgen-reader-cert ClusterPolicy (backend/mapgen-reader/), so it lives longer
+      # than the chart's 1h default: the copy is rewritten on each renewal.
+      mapgen-reader:
+        username: mapgen-reader
+        disableReloading: true
+        duration: 2160h # 90 days
+        renewBefore: 720h # 30 days
+        role:
+          comment: insurgency-mapgen build workers, read-only (tug2 issue 113)
+          inRoles:
+            - pg_read_all_data
       # Enable the PgBouncer backend user so the read-only pooler can authenticate to the cluster.
       pooler:
         disabled: false
@@ -107,3 +122,7 @@ spec:
               app.kubernetes.io/name: stats-api
               app.kubernetes.io/controller: test
               app.kubernetes.io/instance: stats-api
+          # insurgency-mapgen's build workers reach the read-only pooler as mapgen-reader. The
+          # namespace is matched as a whole; mapgen's own egress policy picks the pods.
+          - matchLabels:
+              io.kubernetes.pod.namespace: insurgency-mapgen

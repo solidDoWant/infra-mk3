@@ -1,0 +1,55 @@
+---
+# Per-round player traces for insurgency-mapgen (tug2 issue #113). The game servers' trace-uploader
+# writes v2/YYYY/MM/DD/<round>.trace.json.gz; mapgen's ingest reads them and writes the Parquet copy
+# (and rejected/<round>.json for bad rounds) beside them. Kept forever: no lifecycle rule, by
+# decision. Private: traces carry no identities, but tug2's trace_rounds table links them to stats
+# rounds, so positions and times could in principle be matched to players.
+#
+# The name is fixed (not generated) so the uploader and mapgen can name it in their config.
+apiVersion: objectbucket.io/v1alpha1
+kind: ObjectBucketClaim
+metadata:
+  name: tug2-traces
+spec:
+  bucketName: tug2-traces
+  storageClassName: ssd-replicated-object
+  # A safety cap only, sized well above the expected few MB per round plus mapgen's Parquet copies.
+  # When it is reached, uploads fail and rounds queue on the game VM's disk: raise it, don't expire.
+  additionalConfig:
+    maxObjects: "20000000"
+    maxSize: 2T
+---
+# mapgen's build workers need read and write on the bucket. Rook gives the claim one user, so the
+# workers get a copy of its credentials in their namespace. The rule builds a new Secret rather
+# than cloning, because the claim's Secret is owned by the claim in tug2. Generate rules are
+# immutable: to change this one, delete and recreate the policy (the copy is kept meanwhile).
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: tug2-traces-bucket-credentials
+spec:
+  rules:
+    - name: copy-tug2-traces-credentials
+      match:
+        any:
+          - resources:
+              kinds:
+                - Secret
+              names:
+                - tug2-traces
+              namespaces:
+                - tug2
+      skipBackgroundRequests: true
+      generate:
+        generateExisting: true
+        synchronize: true
+        orphanDownstreamOnPolicyDelete: true
+        apiVersion: v1
+        kind: Secret
+        name: tug2-traces-bucket
+        namespace: insurgency-mapgen
+        data:
+          type: Opaque
+          data:
+            AWS_ACCESS_KEY_ID: '{{ request.object.data.AWS_ACCESS_KEY_ID }}'
+            AWS_SECRET_ACCESS_KEY: '{{ request.object.data.AWS_SECRET_ACCESS_KEY }}'

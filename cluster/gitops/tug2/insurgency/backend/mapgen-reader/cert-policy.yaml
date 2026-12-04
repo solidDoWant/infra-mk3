@@ -1,0 +1,41 @@
+---
+# Copies the mapgen-reader Postgres client certificate (issued in tug2 by the insurgency-postgres
+# chart) into the insurgency-mapgen namespace, where the build workers mount it to read the stats
+# database (tug2 issue #113). Only tug2's issuer can sign these certs, and its
+# CertificateRequestPolicy only accepts requests from tug2, so mapgen cannot issue its own.
+#
+# The rule builds a new Secret from the data instead of cloning, so nothing owned in tug2 is
+# referenced from another namespace. synchronize keeps the copy current on every renewal.
+# Generate rules are immutable: changing this rule means deleting and recreating the policy, and
+# orphanDownstreamOnPolicyDelete keeps the copy in place meanwhile.
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: tug2-mapgen-reader-cert
+spec:
+  rules:
+    - name: copy-mapgen-reader-cert
+      match:
+        any:
+          - resources:
+              kinds:
+                - Secret
+              names:
+                - insurgency-postgres-mapgen-reader-user
+              namespaces:
+                - tug2
+      skipBackgroundRequests: true
+      generate:
+        generateExisting: true
+        synchronize: true
+        orphanDownstreamOnPolicyDelete: true
+        apiVersion: v1
+        kind: Secret
+        name: tug2-postgres-mapgen-reader
+        namespace: insurgency-mapgen
+        data:
+          type: kubernetes.io/tls
+          data:
+            tls.crt: '{{ request.object.data."tls.crt" }}'
+            tls.key: '{{ request.object.data."tls.key" }}'
+            ca.crt: '{{ request.object.data."ca.crt" }}'
