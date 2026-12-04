@@ -111,6 +111,10 @@ services:
       - ALL
   envoy:
     image: mirror.gcr.io/envoyproxy/envoy:contrib-v1.40.2@sha256:dc50a95c3d54a8f98cf682494db6fc42d77fde4ef12404fac3654d866a1f405d
+    command:
+      - envoy
+      - -c
+      - /etc/envoy/envoy-config.yaml
     volumes:
       # Mount TLS certs for Postgres connections
       - /mnt/postgres:/mnt/postgres:ro
@@ -118,11 +122,10 @@ services:
       - /mnt/root-ca:/mnt/root-ca:ro
       # Mount the Discord webhook secret
       - /mnt/discord-webhook:/mnt/discord-webhook:ro
-      # Mount the Envoy config files
-      - /mnt/docker-compose/envoy-config.yaml:/etc/envoy/envoy.yaml:ro
-      - /mnt/docker-compose/postgres-client-cert-sds.yaml:/etc/envoy/postgres-client-cert-sds.yaml:ro
-      - /mnt/docker-compose/postgres-test-client-cert-sds.yaml:/etc/envoy/postgres-test-client-cert-sds.yaml:ro
-      - /mnt/docker-compose/postgres-validation-context-sds.yaml:/etc/envoy/postgres-validation-context-sds.yaml:ro
+      # Mount the whole share, not its files: a live migration invalidates file bind mounts
+      # under virtiofs (reads fail with EIO) while the share root keeps working. This also
+      # exposes docker-compose.yaml, with its substituted secrets, to envoy.
+      - /mnt/docker-compose:/etc/envoy:ro
     ports:
       - "8000:8000" # Admin interface
       - "5432:5432" # Postgres listener (insurgency role)
