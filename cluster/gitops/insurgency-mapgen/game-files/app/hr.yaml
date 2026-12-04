@@ -155,3 +155,15 @@ spec:
         # advancedMounts keeps app-template from mounting it in every pod.
         advancedMounts:
           download-dedicated-server: {}
+      # The official-map corpus (each stock map's .bsp, .nav and script) that
+      # `mapgen sim calibrate` reads, mounted read-only at /corpus in the build
+      # service's calibration pods. Game files: filled by the operator from the
+      # agents' VM, never from git.
+      corpus:
+        forceRename: mapgen-corpus
+        accessMode: ReadWriteMany
+        storageClass: ssd-replicated-filesystem
+        size: 4Gi
+        retain: true
+        advancedMounts:
+          download-dedicated-server: {}
