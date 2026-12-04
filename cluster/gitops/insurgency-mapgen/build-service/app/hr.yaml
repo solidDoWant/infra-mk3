@@ -79,6 +79,9 @@ spec:
       # waiting out its exit timer) held the only slot and the next PR's check
       # waited behind it (insurgency-mapgen #1109, 2026-12-04).
       engineCheckMaxReplicas: 2
+      # An idle engine-check worker frees its slot after 30 s instead of the
+      # default 300 s, so a PR's check isn't held behind an idle worker (#1109).
+      engineCheckIdleExitSeconds: 30
       # Sized from 24 h of real builds (2026-12-01): peak working set 576 MiB,
       # CPU p90 2.6 cores with bursts to 6.3 (vvis, vrad). Memory request =
       # limit at ~3.5x the peak for Phase 3's larger maps; no CPU limit, so
