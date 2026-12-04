@@ -69,7 +69,7 @@ spec:
           },
           {
             "name": "restarts",
-            "expr": "sum(changes(vm_app_start_timestamp{job=~\"$job\",instance=~\"$instance\",cluster=~\"$cluster\"}[$__interval])) by(job,cluster)",
+            "expr": "sum((changes(vm_app_start_timestamp{job=~\"$job\",instance=~\"$instance\",cluster=~\"$cluster\"}[$__interval]) > 0) unless on(job,instance,cluster) (vm_app_prev_shutdown_unclean{job=~\"$job\",instance=~\"$instance\",cluster=~\"$cluster\"} == 1)) by(job,cluster)",
             "datasource": {
               "type": "prometheus",
               "uid": "$ds"
@@ -78,6 +78,18 @@ spec:
             "hide": false,
             "iconColor": "dark-yellow",
             "textFormat": "{{job}} restarted"
+          },
+          {
+            "name": "unclean restarts",
+            "expr": "sum((changes(vm_app_start_timestamp{job=~\"$job\",instance=~\"$instance\",cluster=~\"$cluster\"}[$__interval]) > 0) and on(job,instance,cluster) (vm_app_prev_shutdown_unclean{job=~\"$job\",instance=~\"$instance\",cluster=~\"$cluster\"} == 1)) by(job,cluster)",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$ds"
+            },
+            "enable": true,
+            "hide": false,
+            "iconColor": "red",
+            "textFormat": "{{job}} restarted after unclean shutdown"
           }
         ]
       },
@@ -335,7 +347,7 @@ spec:
                 "type": "prometheus",
                 "uid": "$ds"
               },
-              "expr": "sum(rate(vm_vminsert_metrics_read_total{job=~\"$job_storage\",instance=~\"$instance\",cluster=~\"$cluster\"}[$__rate_interval])) by(cluster)",
+              "expr": "sum(rate({__name__=~\"vm_vminsert_metrics_read_total|vm_rows_inserted_total\",job=~\"$job_storage\",instance=~\"$instance\",cluster=~\"$cluster\"}[$__rate_interval])) by(cluster)",
               "editorMode": "code",
               "exemplar": false,
               "format": "time_series",
@@ -351,7 +363,7 @@ spec:
             "type": "prometheus",
             "uid": "$ds"
           },
-          "description": "Shows the datapoints ingestion rate, including replication factor.",
+          "description": "Shows the datapoints ingestion rate into vmstorage nodes, including replication factor. Accounts for datapoints received from vminsert and datapoints written directly to vmstorage via the ingestion API.",
           "fieldConfig": {
             "defaults": {
               "color": {
@@ -6048,13 +6060,25 @@ spec:
                     "type": "prometheus",
                     "uid": "$ds"
                   },
-                  "expr": "sum(rate(vm_vminsert_metrics_read_total{job=~\"$job_storage\",instance=~\"$instance\",cluster=~\"$cluster\"}[$__rate_interval])) by(cluster)",
+                  "expr": "sum(rate(vm_vminsert_metrics_read_total{job=~\"$job_storage\",instance=~\"$instance\",cluster=~\"$cluster\"}[$__rate_interval])) by(cluster) > 0",
                   "editorMode": "code",
                   "format": "time_series",
                   "intervalFactor": 1,
-                  "legendFormat": "ingestion rate",
+                  "legendFormat": "vminsert rpc",
                   "range": true,
                   "refId": "A"
+                },
+                {
+                  "datasource": {
+                    "type": "prometheus",
+                    "uid": "$ds"
+                  },
+                  "expr": "sum(rate(vm_rows_inserted_total{job=~\"$job_storage\",instance=~\"$instance\",cluster=~\"$cluster\"}[$__rate_interval])) by(cluster) > 0",
+                  "editorMode": "code",
+                  "instant": false,
+                  "legendFormat": "remote write",
+                  "range": true,
+                  "refId": "B"
                 }
               ],
               "datasource": {
