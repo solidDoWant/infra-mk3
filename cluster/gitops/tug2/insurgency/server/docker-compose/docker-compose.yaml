@@ -6,6 +6,9 @@ networks:
     driver: bridge
     enable_ipv4: true
     enable_ipv6: false
+volumes:
+  # Per-round trace spools (gg2_trace), shared by each game server and its trace-uploader.
+  traces-test: {}
 # Shared config for every game server. Per-server settings are set on the services below.
 x-insurgency-server: &insurgency-server
   pull_policy: always
@@ -61,10 +64,51 @@ services:
       # tells clients where to get them (see the gg2_fastdl plugin, which advertises the
       # file list this image was built from), so no egress rule is needed for it.
       - FASTDL_HOST=insurgency-fastdl.${SECRET_PUBLIC_DOMAIN_NAME}/test
+    volumes:
+      # gg2_trace writes each round's trace here (sm_trace_dir); the uploader below ships it.
+      - traces-test:/traces
     ports:
       - "27001:27001" # RCON
       - "27001:27001/udp" # Game traffic
     cpuset: "1,2"
+  # Uploads the test server's per-round traces to the tug2-traces bucket and records each object in
+  # the server's trace_rounds table (tug2 issue #113; see tug2's tools/trace-uploader). It shares
+  # the spool volume and runs as the game server's uid, because it renames and deletes its files.
+  # It reaches Postgres on envoy's 5433 listener as insurgency-test, like the server, and the
+  # object gateway through the internal gateway (the same egress rule as Harbor).
+  trace-uploader-test:
+    image: harbor.${SECRET_PUBLIC_DOMAIN_NAME}/tug2/trace-uploader:0.0.1
+    pull_policy: always
+    depends_on:
+      - envoy
+    networks:
+      - insurgency-net
+    user: "1000:1000"
+    environment:
+      - TRACE_SPOOL_DIR=/traces
+      - DATABASE_URL=postgres://insurgency-test:dummy-value@envoy:5433/sourcemod-insurgency-stats?sslmode=disable
+      - S3_ENDPOINT=https://s3.${SECRET_PUBLIC_DOMAIN_NAME}
+      - S3_BUCKET=tug2-traces
+      - S3_CREDENTIALS_DIR=/mnt/trace-bucket
+    volumes:
+      - traces-test:/traces
+      - /mnt/trace-bucket:/mnt/trace-bucket:ro
+    deploy:
+      update_config:
+        failure_action: rollback
+      restart_policy:
+        condition: any
+        delay: 10s
+      resources:
+        limits:
+          memory: 256M
+          cpus: "0.5"
+        reservations:
+          memory: 128M
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
   envoy:
     image: mirror.gcr.io/envoyproxy/envoy:contrib-v1.40.2@sha256:dc50a95c3d54a8f98cf682494db6fc42d77fde4ef12404fac3654d866a1f405d
     volumes:

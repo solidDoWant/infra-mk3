@@ -108,6 +108,17 @@ in
         "nofail"
       ];
     };
+
+    # Mount the trace bucket's credentials (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY) for the
+    # trace-uploader containers (tug2 issue #113)
+    "/mnt/trace-bucket" = {
+      device = "trace-bucket";
+      fsType = "virtiofs";
+      options = [
+        "ro"
+        "nofail"
+      ];
+    };
   };
 
   environment = {
