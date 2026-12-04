@@ -159,6 +159,17 @@ spec:
       # `mapgen sim calibrate` reads, mounted read-only at /corpus in the build
       # service's calibration pods. Game files: filled by the operator from the
       # agents' VM, never from git.
+      # The simulator files built from the corpus maps (`mapgen sim map`), read
+      # and written by the calibration pods at /sim-cache so a job doesn't
+      # rebuild them. Derived from game files: never in git.
+      sim-cache:
+        forceRename: mapgen-sim-cache
+        accessMode: ReadWriteMany
+        storageClass: ssd-replicated-filesystem
+        size: 2Gi
+        retain: true
+        advancedMounts:
+          download-dedicated-server: {}
       corpus:
         forceRename: mapgen-corpus
         accessMode: ReadWriteMany
