@@ -75,6 +75,10 @@ spec:
       # per-PR engine check; at 4, a batch of baselines queued every engine
       # check behind it (2026-12-04).
       maxReplicas: 6
+      # The per-PR engine check's own pool. At 1, a check (or an idle worker
+      # waiting out its exit timer) held the only slot and the next PR's check
+      # waited behind it (insurgency-mapgen #1109, 2026-12-04).
+      engineCheckMaxReplicas: 2
       # Sized from 24 h of real builds (2026-12-01): peak working set 576 MiB,
       # CPU p90 2.6 cores with bursts to 6.3 (vvis, vrad). Memory request =
       # limit at ~3.5x the peak for Phase 3's larger maps; no CPU limit, so
