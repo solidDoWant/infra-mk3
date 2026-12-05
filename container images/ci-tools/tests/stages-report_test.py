@@ -55,6 +55,26 @@ class StagesReportTest(unittest.TestCase):
         raw = summary.read_text()
         return raw, json.loads(raw)
 
+    def test_a_failed_pytest_line_survives_when_many_stages_fail(self):
+        timeout_log = "\n".join(f"tests/sim/test_{i}.py ........" for i in range(400)) + "\nsim stage stopped after its limit of 300 s"
+        for name in ("unit", "sim", "sim-2", "sim-slow", "solve"):
+            self.stage(name, 124, timeout_log)
+        failing = "\n".join(f"tests/sim/test_other_{i}.py ......" for i in range(400))
+        failing += "\nFAILED tests/sim/test_calibrate_report.py::test_the_report_lists_each_term_share - KeyError: 'share'"
+        failing += "\n=========== 1 failed, 812 passed in 287.41s (0:04:47) ==========="
+        self.stage("sim-slow-2", 1, failing)
+        raw, summaries = self.run_report("unit", "sim", "sim-2", "sim-slow", "solve", "sim-slow-2")
+        self.assertLessEqual(len(self.termination_message(raw)), TERMINATION_BUDGET)
+        report = {s["name"]: s.get("report", "") for s in summaries}["sim-slow-2"]
+        self.assertIn("FAILED tests/sim/test_calibrate_report.py::test_the_report_lists_each_term_share", report)
+
+    def test_one_failed_stage_keeps_its_markers_and_tail(self):
+        log = "line\n" * 5 + "FAILED tests/a.py::test_b - AssertionError\n=== 1 failed, 3 passed in 1.2s ==="
+        self.stage("unit", 1, log)
+        _, summaries = self.run_report("unit")
+        self.assertIn("FAILED tests/a.py::test_b", summaries[0]["report"])
+        self.assertIn("1 failed, 3 passed", summaries[0]["report"])
+
     def test_a_stage_that_exited_zero_passed_with_its_time(self):
         self.stage("lint", 0, stats="memory_peak 2147483648\nusage_usec 30000000\n")
         _, summaries = self.run_report("lint")
