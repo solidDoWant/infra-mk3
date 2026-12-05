@@ -171,13 +171,11 @@
         # LD_LIBRARY_PATH below. Same story for soundfile → libsndfile.so,
         # which optimum-intel pulls in transitively.
         gpuRuntime = [
+          # Also provides the Level Zero GPU backend driver
+          # (libze_intel_gpu.so.1), which the gpu_metrics module needs so
+          # libze_loader.so can discover the Intel L0 driver at zeInit time.
+          # The loader searches LD_LIBRARY_PATH for libze_*.so.1 files.
           pkgs.intel-compute-runtime
-          # Level Zero GPU backend driver (libze_intel_gpu.so.1) — lives
-          # in the `drivers` output, not the default `out`. Required by
-          # the gpu_metrics module so libze_loader.so can discover the
-          # Intel L0 driver at zeInit time. The loader searches
-          # LD_LIBRARY_PATH for libze_*.so.1 files.
-          pkgs.intel-compute-runtime.drivers
           pkgs.level-zero
           pkgs.libsndfile.out
         ];
