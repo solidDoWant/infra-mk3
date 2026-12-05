@@ -111,7 +111,7 @@ class Checking(unittest.TestCase):
 class Fixture(unittest.TestCase):
     def test_the_fixture_projects_ci_yaml_is_valid(self):
         config = ci_config.load(str(SCRIPT.parent.parent / "tests" / "fixture" / "ci.yaml"))
-        self.assertEqual(list(config["stages"]), ["lint", "unit", "docs", "test-guard"])
+        self.assertEqual(list(config["stages"]), ["lint", "unit", "docs", "pipeline", "test-guard"])
         self.assertEqual(config["release"]["charts"], ["deploy/charts/fixture"])
 
 

@@ -261,14 +261,14 @@ for stage in $first $rest; do
 		start_stage "$stage" "$(command_for "$stage")"
 	fi
 done
-echo "started after $(elapsed)s: $(echo $first $rest | xargs)"
+echo "started after $(elapsed)s: $(echo "$first" "$rest" | xargs)"
 
 # Prints each passed stage's log as one block as soon as it ends, and the
 # failed ones last, so the failure is at the end of the step log. The `last`
 # stages start once the others have ended.
 failed=""
-remaining=$(echo $first $rest | xargs)
-last=$(echo $last | xargs)
+remaining=$(echo "$first" "$rest" | xargs)
+last=$(echo "$last" | xargs)
 while [ -n "$remaining" ] || [ -n "$last" ]; do
 	if [ -z "$remaining" ]; then
 		for stage in $last; do start_stage "$stage" "$(command_for "$stage")"; done
