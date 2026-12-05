@@ -101,6 +101,13 @@ spec:
         memory: 2Gi
       keda:
         enabled: true
+    # tug2's per-round player traces (tug2/insurgency/backend/traces). Kyverno copies the
+    # bucket's credentials into this namespace as tug2-traces-bucket. The workers reach the
+    # object gateway through the internal gateway, like tug2's uploader.
+    traces:
+      bucket: tug2-traces
+      endpoint: https://s3.${SECRET_PUBLIC_DOMAIN_NAME}
+      credentialsSecret: tug2-traces-bucket
     volumes:
       # ext4 RBD: the game breaks on 64-bit inode numbers.
       serverStorageClass: ssd-replicated-3x
