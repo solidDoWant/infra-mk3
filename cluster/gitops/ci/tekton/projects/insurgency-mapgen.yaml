@@ -19,9 +19,10 @@ spec:
         name: infra-mk3
   values:
     name: insurgency-mapgen
-    # Five agent slots open PRs at once, and a queued run adds to every
-    # issue's time. A PR run is ~3 min (4 GiB dind sidecar).
-    concurrencyLimit: 6
+    # No limit: the PR runs set cancel-in-progress so a new push cancels the
+    # PR's older run, and Pipelines-as-Code refuses to cancel anything while
+    # a concurrency limit is set. The quota below bounds what runs at once.
+    concurrencyLimit: 0
     quota:
       # 6 runs at ~6.5 GiB each (the PR run's dind sidecar outgrew 4 GiB on
       # 2026-12-03 and is moving to 6 GiB), plus two image builds (~3 GiB
