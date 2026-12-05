@@ -24,10 +24,10 @@ spec:
     # a concurrency limit is set. The quota below bounds what runs at once.
     concurrencyLimit: 0
     quota:
-      # 6 runs at ~6.5 GiB each (the PR run's dind sidecar outgrew 4 GiB on
-      # 2026-12-03 and is moving to 6 GiB), plus two image builds (~3 GiB
-      # each). A ceiling, not a reservation.
-      memory: 52Gi
+      # 4 full runs at ~12.5 GiB each (the dind sidecar went to 12 GiB on
+      # 2026-12-05: 16 CPUs of stages peak near 10 GiB), plus two image builds
+      # (~3 GiB each). A ceiling, not a reservation; extra runs wait.
+      memory: 64Gi
       # Up to 3 pods a run (ci, labels, report); image builds add clone,
       # build and affinity-assistant pods.
       pods: 32
