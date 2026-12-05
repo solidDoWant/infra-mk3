@@ -4,6 +4,9 @@
 # in the ci-<name> namespace.
 name: ""
 # How many of this repository's PipelineRuns may run at once. The rest queue.
+# 0 sets no limit, leaving the namespace quota as the only bound. Pipelines-as-Code
+# refuses to cancel superseded runs (the cancel-in-progress annotation) while a
+# limit is set.
 concurrencyLimit: 2
 # The repository's default branch. Successful push builds on it refresh the
 # golden Docker cache (ci/tekton/docker/promoter).
