@@ -1,0 +1,39 @@
+---
+# The `coder` Harbor project, which holds the coder-startup image (hr.yaml) and
+# the NixOS workspace base images (templates/k8s-vm-workspace/image). It was
+# made by hand before harbor-operator, so this adopts it. Orphan: deleting this
+# resource must never delete the project or its images (the connection's
+# default is DeleteWithContents). Settings left unset here (visibility, quota,
+# vulnerability) are left as they are in Harbor.
+apiVersion: harbor.soliddowant.dev/v1alpha1
+kind: HarborProject
+metadata:
+  name: coder
+spec:
+  connectionRef:
+    name: harbor
+  adopt: true
+  deletionPolicy: Orphan
+---
+# Pulls from the coder project: the Coder deployment's images and CDI's import
+# of the workspace root disks. harbor-operator creates the robot and writes its
+# credentials to both Secrets: the dockerconfigjson for imagePullSecrets, and
+# the opaque one (username/password) that harbor-pull-cdi-credentials.yaml
+# turns into the keys CDI reads.
+apiVersion: harbor.soliddowant.dev/v1alpha1
+kind: HarborProjectRobot
+metadata:
+  name: coder-pull
+spec:
+  projectRef:
+    name: coder
+  description: Pulls the Coder and workspace images (development namespace)
+  permissions:
+    - resource: repository
+      action: pull
+  secret:
+    dockerConfigJSON:
+      name: coder-harbor-pull
+    opaque:
+      enabled: true
+      name: coder-harbor-pull-credentials
