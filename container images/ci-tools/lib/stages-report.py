@@ -30,9 +30,11 @@ RESULT_LIMIT = 1536
 # lines and its final count) and a stage stopped at its time limit.
 FAILURE_MARKERS = ("--- FAIL:", "Error Trace:", "FAIL\t", "panic:")
 PYTEST_MARKER = re.compile(r"^(FAILED|ERROR) \S|^=+ .*\b\d+ (failed|errors?)\b.* in [0-9.]+s|stopped after its limit")
-# A failed stage with no marker line gets at least this much of the result;
-# the stages that name their failures share the rest.
+# A failed stage with no marker line gets at most this much of the result,
+# and only after every stage that names a failure has MARKED_SHARE: a
+# failure's test name matters more than a stage's time-limit note.
 UNMARKED_SHARE = 48
+MARKED_SHARE = 160
 TAIL_LINES = 20
 CUT = "\n[...]\n"
 
@@ -132,7 +134,8 @@ def fit(summaries, limit=RESULT_LIMIT):
     marked = [s for s in failed if names_failures(reports[s["name"]])]
     unmarked = [s for s in failed if s not in marked]
     if marked and unmarked:
-        small = min(UNMARKED_SHARE, left // len(failed))
+        spare = max(0, left - MARKED_SHARE * len(marked))
+        small = min(UNMARKED_SHARE, spare // len(unmarked))
         shares = {s["name"]: small for s in unmarked}
         rest = (left - small * len(unmarked)) // len(marked)
         shares.update({s["name"]: rest for s in marked})
