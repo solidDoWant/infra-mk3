@@ -22,11 +22,17 @@ is left.
 
 import json
 import pathlib
+import re
 import sys
 
 RESULT_LIMIT = 1536
-# Lines that locate a Go test failure.
+# Lines that locate a test failure: Go's, then pytest's (its short summary
+# lines and its final count) and a stage stopped at its time limit.
 FAILURE_MARKERS = ("--- FAIL:", "Error Trace:", "FAIL\t", "panic:")
+PYTEST_MARKER = re.compile(r"^(FAILED|ERROR) \S|^=+ .*\b\d+ (failed|errors?)\b.* in [0-9.]+s|stopped after its limit")
+# A failed stage with no marker line gets at least this much of the result;
+# the stages that name their failures share the rest.
+UNMARKED_SHARE = 48
 TAIL_LINES = 20
 CUT = "\n[...]\n"
 
@@ -41,7 +47,10 @@ def read(path, default=""):
 def failure_report(log):
     """The failure lines of a stage log, then its last lines."""
     lines = log.splitlines()
-    markers = [line.strip() for line in lines if any(marker in line for marker in FAILURE_MARKERS)]
+    markers = [line.strip() for line in lines
+               if any(marker in line for marker in FAILURE_MARKERS) or PYTEST_MARKER.search(line.strip())]
+    # The same pytest line repeats (xdist and the end-of-stage summary print it).
+    markers = list(dict.fromkeys(markers))
     tail = lines[-TAIL_LINES:]
     parts = []
     if markers:
@@ -59,6 +68,28 @@ def cut(text, limit):
     keep = limit - len(CUT)
     head = keep // 2
     return text[:head] + CUT + text[len(text) - (keep - head):]
+
+
+def cut_report(report, limit):
+    """Cuts a failure report to at most limit characters. A report that names
+    its failures (marker lines, then "---", then the log's tail) keeps the
+    marker lines first: the tail is cut before them, then the marker lines
+    are kept from their start."""
+    if len(report) <= limit:
+        return report
+    markers, sep, tail = report.partition("\n---\n")
+    if not sep:
+        return cut(report, limit)
+    if len(markers) >= limit:
+        return cut(markers, limit)
+    return markers + sep + cut(tail, limit - len(markers) - len(sep)) if limit - len(markers) > len(sep) else markers
+
+
+def names_failures(report):
+    """Whether a report's marker lines name a failure, not only a stage
+    stopped at its time limit."""
+    markers, sep, _ = report.partition("\n---\n")
+    return bool(sep) and any("stopped after its limit" not in line for line in markers.splitlines())
 
 
 def stage_summary(out, name):
@@ -90,7 +121,17 @@ def fit(summaries, limit=RESULT_LIMIT):
     for s in failed:
         s["report"] = ""
     left = limit - wrapped_length(encode(summaries))
-    share = left // len(failed)
+    # Stages whose logs name their failures get the space; the others (a
+    # stage stopped at its time limit, say) keep a short tail.
+    marked = [s for s in failed if names_failures(reports[s["name"]])]
+    unmarked = [s for s in failed if s not in marked]
+    if marked and unmarked:
+        small = min(UNMARKED_SHARE, left // len(failed))
+        shares = {s["name"]: small for s in unmarked}
+        rest = (left - small * len(unmarked)) // len(marked)
+        shares.update({s["name"]: rest for s in marked})
+    else:
+        shares = {s["name"]: left // len(failed) for s in failed}
     for s in failed:
         # Two layers of JSON escapes make a report longer than its text:
         # find the longest cut whose encoding fits the share.
@@ -98,11 +139,11 @@ def fit(summaries, limit=RESULT_LIMIT):
         low, high = 0, len(report)
         while low < high:
             middle = (low + high + 1) // 2
-            if escaped_length(cut(report, middle)) <= share:
+            if escaped_length(cut_report(report, middle)) <= shares[s["name"]]:
                 low = middle
             else:
                 high = middle - 1
-        s["report"] = cut(report, low)
+        s["report"] = cut_report(report, low)
     return summaries
 
 
