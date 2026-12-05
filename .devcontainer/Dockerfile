@@ -5,7 +5,7 @@ ARG TARGETARCH
 # renovate: datasource=github-releases depName=FiloSottile/age
 ARG AGE_VERSION=v1.4.0
 # renovate: datasource=go depName=sigsum.org/sigsum-go
-ARG SIGSUM_VERSION=v0.13.1
+ARG SIGSUM_VERSION=v0.14.1
 RUN go install "sigsum.org/sigsum-go/cmd/sigsum-verify@${SIGSUM_VERSION}" && \
     mkdir -p /tmp/age /out && cd /tmp/age && \
     printf '%s\n' \
