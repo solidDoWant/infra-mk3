@@ -10,17 +10,13 @@
 # `invoking forwarder.PortForward`, `Finish port forwarding for <sandbox> port N`,
 # `Portforward for <sandbox> returns URL`). None of it carries diagnostic value.
 #
-# The caller was identified from the kube-apiserver audit log (the authoritative
-# record of every portforward subresource call): 100% `system:serviceaccount:
-# istio-system:kiali` port-forwarding the local istiod replica on 15014 (istiod
-# monitoring) and 8080 (istiod debug registry API). That is Kiali's normal, steady
-# polling of istiod's registry/sync state to render the mesh graph -- not a fault,
-# and it targets istiod, NOT the insurgency VM (an early read of the sandbox id
-# against `talosctl ps` false-matched the qemu command line, whose args merely
-# contain the sandbox hex in a netns path; audit + the istiod-only ports 15014/
-# 8080 are conclusive). Because it is legitimate control-plane polling and cannot
-# be gated in containerd (Talos exposes no per-subsystem CRI log level, and the
-# messages are unconditional info), it is dropped here.
+# When this filter was written, the kube-apiserver audit log showed Kiali as 100%
+# of the port-forward callers (polling istiod on 15014/8080 to render the mesh
+# graph). Kiali has since been removed, so the steady stream is gone; the excludes
+# stay because any port-forward (kubectl, Lens, OpenLens) still produces the same
+# ~14 lines of info noise per call. containerd can't gate it (Talos exposes no
+# per-subsystem CRI log level, and the messages are unconditional info), so it is
+# dropped here.
 #
 # Two excludes cover the whole family without touching the survivors:
 #   - `[Pp]ort ?[Ff]orward`  -- every explicit port-forward line ("port forward",
