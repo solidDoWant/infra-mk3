@@ -93,6 +93,16 @@ specs:
       - *dns_resolution
       - *temporal_frontend_egress
       - *teleport_proxy_egress
+      # The trace bucket (s3.<domain>) through the internal gateway, for trace ingest.
+      - toEndpoints:
+          - matchLabels:
+              io.kubernetes.pod.namespace: networking
+              app.kubernetes.io/name: ingress-gateways
+              gateway.networking.k8s.io/gateway-name: internal-gateway
+        toPorts:
+          - ports:
+              - port: "443"
+                protocol: TCP
     ingress:
       - *kubelet_ingress
       - *metrics_ingress
