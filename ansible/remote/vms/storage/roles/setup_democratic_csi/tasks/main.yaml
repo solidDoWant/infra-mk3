@@ -57,3 +57,17 @@
         name: "{{ user_name }}"
         user: "{{ user_name }}"
         runas: root
+
+# democratic-csi connects with Node's ssh2, which has no PQ key exchange. Its
+# only non-ECC one is FFDH, which OpenSSH 10 left out of sshd's defaults, so
+# add group16 back. The driver's HelmRelease pins the same algorithm.
+- name: Allow the key exchange democratic-csi uses
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/10-democratic-csi-kex.conf
+    content: |
+      # democratic-csi uses Node ssh2: no PQ key exchange, so allow FFDH group16 instead of ECC
+      KexAlgorithms +diffie-hellman-group16-sha512
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload sshd
