@@ -15,6 +15,10 @@ stages:
   docs:
     run: make docs-check
     paths: ["**/*.md"]
+  # Starts after every other stage has ended (the e2e test checks the times).
+  pipeline:
+    run: echo last
+    last: true
 test-guard: true
 release:
   assets: make release-assets

@@ -234,9 +234,12 @@ command_for() {
 # for it. Stages with the same `with` command share one job (two e2e tracks
 # that need the same images build them once). The `with` jobs are not stages:
 # their logs and times stay out of the stage table.
-first="" rest=""
+# Stages with `last: true` start only after every other stage has finished,
+# so heavy end-to-end work doesn't take cores from the other stages.
+first="" rest="" last=""
 for stage in $stages; do
-	if [ "$(field "$stage" '.stages[$s].kind')" = true ]; then first="$first $stage"; else rest="$rest $stage"; fi
+	if [ "$(field "$stage" '.stages[$s].last')" = true ]; then last="$last $stage"
+	elif [ "$(field "$stage" '.stages[$s].kind')" = true ]; then first="$first $stage"; else rest="$rest $stage"; fi
 done
 declare -A with_job=()
 for stage in $first $rest; do
@@ -258,13 +261,20 @@ for stage in $first $rest; do
 		start_stage "$stage" "$(command_for "$stage")"
 	fi
 done
-echo "started after $(elapsed)s: $stages"
+echo "started after $(elapsed)s: $(echo "$first" "$rest" | xargs)"
 
 # Prints each passed stage's log as one block as soon as it ends, and the
-# failed ones last, so the failure is at the end of the step log.
+# failed ones last, so the failure is at the end of the step log. The `last`
+# stages start once the others have ended.
 failed=""
-remaining="$stages"
-while [ -n "$remaining" ]; do
+remaining=$(echo "$first" "$rest" | xargs)
+last=$(echo "$last" | xargs)
+while [ -n "$remaining" ] || [ -n "$last" ]; do
+	if [ -z "$remaining" ]; then
+		for stage in $last; do start_stage "$stage" "$(command_for "$stage")"; done
+		echo "started after $(elapsed)s (last): $last"
+		remaining=$last last=""
+	fi
 	next=""
 	for stage in $remaining; do
 		if [ ! -f "$out/$stage.exit" ]; then next="$next $stage"; continue; fi

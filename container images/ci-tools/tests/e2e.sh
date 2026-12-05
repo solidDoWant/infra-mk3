@@ -52,8 +52,15 @@ echo "=== push: every stage"
 setup "$ws/e2e-push"
 step push "$(head_of master)" || fail "push run failed"
 got=$(stages_of)
-[ "$got" = "lint unit docs cleanup" ] || fail "push ran '$got', want 'lint unit docs cleanup'"
+[ "$got" = "lint unit docs pipeline cleanup" ] || fail "push ran '$got', want 'lint unit docs pipeline cleanup'"
 grep -q '"result": *"failed"' "$w/output" && fail "a push stage failed"
+# The image has no python3: read the times with grep. Each stage is
+# {"name":"…","result":"…","started":N,"ended":M,…} in compact JSON.
+stage_time() { grep -o "\"name\": *\"$1\"[^}]*\"$2\": *[0-9]*" "$w/output" | grep -o '[0-9]*$'; }
+last_started=$(stage_time pipeline started)
+others_ended=0
+for s in lint unit docs; do t=$(stage_time "$s" ended); [ "$t" -gt "$others_ended" ] && others_ended=$t; done
+[ "$last_started" -ge "$others_ended" ] || fail "the last stage started at $last_started, before the others ended at $others_ended: $(cat "$w/output")"
 [ "$(wc -l <"$w/with-runs")" -eq 1 ] || fail "the with job lint and unit share ran $(wc -l <"$w/with-runs") times, want once"
 
 echo "=== pull request: a docs-only change runs only docs and the test guard"

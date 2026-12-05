@@ -38,6 +38,9 @@ ci.yaml, version 1:
         run: make docs-check
         run-pull-request: make docs-check && ./scripts/docs/style_report.sh || true
         paths: ["**/*.md", "docs/**"]
+      pipeline:
+        run: make test-pipeline
+        last: true            # starts after every other stage has finished
     cleanup:
       keep-images: ./scripts/ci/e2e-images.sh --node   # prints images to keep
     test-guard: true          # a `test-guard` stage on every pull request:
@@ -71,7 +74,7 @@ RESERVED = {"release", "cleanup", "test-guard"}
 # A pull request label that selects every stage.
 FULL_LABEL = "ci:full"
 TOP = {"version", "image", "env", "not-code", "stages", "cleanup", "test-guard", "release"}
-STAGE_KEYS = {"run", "run-pull-request", "paths", "ignore", "push", "own-tree", "kind", "with"}
+STAGE_KEYS = {"run", "run-pull-request", "paths", "ignore", "push", "own-tree", "kind", "with", "last"}
 RELEASE_KEYS = {"assets", "build", "images", "charts", "chart-registry"}
 
 
@@ -146,6 +149,9 @@ def normalize(doc):
         unknown = set(stage) - STAGE_KEYS
         need(not unknown, where, f"unknown keys {sorted(unknown)}")
         need(not ("paths" in stage and "ignore" in stage), where, "`paths` and `ignore` don't go together")
+        need(isinstance(stage.get("last", False), bool), f"{where}.last", "must be true or false")
+        need(not (stage.get("last") and (stage.get("kind") or "with" in stage)), where,
+             "a `last` stage can't have `kind` or `with`")
         out_stages[name] = {
             "run": command(stage.get("run"), f"{where}.run"),
             "run-pull-request": command(stage["run-pull-request"], f"{where}.run-pull-request") if "run-pull-request" in stage else None,
@@ -155,6 +161,7 @@ def normalize(doc):
             "own-tree": bool(stage.get("own-tree", False)),
             "kind": bool(stage.get("kind", False)),
             "with": command(stage["with"], f"{where}.with") if "with" in stage else None,
+            "last": bool(stage.get("last", False)),
         }
 
     cleanup = doc.get("cleanup") or {}
@@ -170,7 +177,7 @@ def normalize(doc):
         out_stages["test-guard"] = {
             "run": 'TEST_GUARD_PR_LABELS="${CI_PR_LABELS:-}" make test-guard',
             "run-pull-request": None, "paths": ["**"], "ignore": [], "push": False,
-            "own-tree": False, "kind": False, "with": None,
+            "own-tree": False, "kind": False, "with": None, "last": False,
         }
 
     release = None

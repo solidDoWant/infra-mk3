@@ -54,7 +54,7 @@ class Checking(unittest.TestCase):
         config = load("version: 1\nstages:\n  unit:\n    run: make test\n")
         self.assertEqual(config["stages"]["unit"], {
             "run": "make test", "run-pull-request": None, "paths": None, "ignore": [], "push": True,
-            "own-tree": False, "kind": False, "with": None,
+            "own-tree": False, "kind": False, "with": None, "last": False,
         })
         self.assertEqual(config["env"], {})
         self.assertIsNone(config["release"])
@@ -66,6 +66,15 @@ class Checking(unittest.TestCase):
     def test_unknown_keys_are_refused(self):
         self.assertInvalid("version: 1\nstagez: {}\n", "unknown keys ['stagez']")
         self.assertInvalid("version: 1\nstages:\n  a:\n    run: x\n    runn: y\n", "stages.a: unknown keys ['runn']")
+
+    def test_a_last_stage_is_parsed(self):
+        config = load("version: 1\nstages:\n  unit:\n    run: make test\n  pipeline:\n    run: make p\n    last: true\n")
+        self.assertTrue(config["stages"]["pipeline"]["last"])
+        self.assertFalse(config["stages"]["unit"]["last"])
+
+    def test_a_last_stage_cannot_have_kind_or_with(self):
+        self.assertInvalid("version: 1\nstages:\n  a:\n    run: x\n    last: true\n    kind: true\n", "can't have `kind` or `with`")
+        self.assertInvalid("version: 1\nstages:\n  a:\n    run: x\n    last: yes-please\n", "stages.a.last")
 
     def test_a_stage_needs_a_command(self):
         self.assertInvalid("version: 1\nstages:\n  a:\n    kind: true\n", "stages.a.run")
@@ -102,7 +111,7 @@ class Checking(unittest.TestCase):
 class Fixture(unittest.TestCase):
     def test_the_fixture_projects_ci_yaml_is_valid(self):
         config = ci_config.load(str(SCRIPT.parent.parent / "tests" / "fixture" / "ci.yaml"))
-        self.assertEqual(list(config["stages"]), ["lint", "unit", "docs", "test-guard"])
+        self.assertEqual(list(config["stages"]), ["lint", "unit", "docs", "pipeline", "test-guard"])
         self.assertEqual(config["release"]["charts"], ["deploy/charts/fixture"])
 
 
