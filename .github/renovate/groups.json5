@@ -120,6 +120,14 @@
       group: { commitMessageTopic: "{{{groupName}}} group" },
     },
     {
+      description: "age in the devcontainer: the release, the sigsum-verify that checks its proof, and the Go image that builds sigsum-verify",
+      groupName: "age",
+      matchFileNames: [".devcontainer/Dockerfile"],
+      // golang is looked up as docker.io/library/golang (mirror.gcr.io override in safety.json5).
+      matchPackageNames: ["FiloSottile/age", "sigsum.org/sigsum-go", "docker.io/library/golang"],
+      group: { commitMessageTopic: "{{{groupName}}} group" },
+    },
+    {
       description: "Goldilocks: chart + image tag override",
       groupName: "goldilocks",
       matchPackageNames: ["ghcr.io/home-operations/charts-mirror/goldilocks", "us-docker.pkg.dev/fairwinds-ops/oss/goldilocks"],
@@ -129,6 +137,7 @@
       description: "Keep 0.x members on their group branch (the preset routes 0.x minors to major- branches)",
       matchPackageNames: [
         "cilium/cilium-cli",
+        "sigsum.org/sigsum-go",
         "victoriametrics-metrics-datasource",
         "VictoriaMetrics/operator",
         "/victoria-metrics-k8s-stack$/",
