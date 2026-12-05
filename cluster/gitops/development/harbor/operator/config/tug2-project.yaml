@@ -1,0 +1,19 @@
+---
+# The `tug2` Harbor project, which holds the Insurgency server's VM image and
+# the tug2 service images. It was made by hand before harbor-operator, so this
+# adopts it. Orphan: deleting this resource must never delete the project or
+# its images (the connection's default is DeleteWithContents). Settings left
+# unset here (visibility, quota, vulnerability) are left as they are in Harbor.
+# Robots for it live in the tug2 namespace (tug2/insurgency/server).
+apiVersion: harbor.soliddowant.dev/v1alpha1
+kind: HarborProject
+metadata:
+  name: tug2
+spec:
+  connectionRef:
+    name: harbor
+  adopt: true
+  deletionPolicy: Orphan
+  allowedNamespaces:
+    names:
+      - tug2
