@@ -68,6 +68,25 @@ class StagesReportTest(unittest.TestCase):
         report = {s["name"]: s.get("report", "") for s in summaries}["sim-slow-2"]
         self.assertIn("FAILED tests/sim/test_calibrate_report.py::test_the_report_lists_each_term_share", report)
 
+    def test_failed_lines_survive_among_eleven_stages(self):
+        # The shape of insurgency-mapgen's run r9p9l: 11 stages, two stopped at the
+        # limit with no failure named, two that name a failure and were also stopped.
+        names = ["lint", "unit", "sim", "sim-2", "sim-slow", "sim-slow-2", "solve", "scripts", "trace-package", "docs", "chart"]
+        noise = "\n".join(f"tests/sim/test_{i}.py ........" for i in range(300))
+        for name in names:
+            if name in ("sim", "sim-2"):
+                self.stage(name, 124, noise + f"\n{name} stage stopped after its limit of 300 s")
+            elif name in ("sim-slow", "sim-slow-2"):
+                log = noise + f"\nFAILED tests/sim/test_calibrate_fit.py::test_{name.replace('-', '_')}_batches_keep_their_shape - AssertionError"
+                self.stage(name, 124, log + f"\n{name} stage stopped after its limit of 300 s")
+            else:
+                self.stage(name, 0)
+        raw, summaries = self.run_report(*names)
+        self.assertLessEqual(len(self.termination_message(raw)), TERMINATION_BUDGET)
+        reports = {s["name"]: s.get("report", "") for s in summaries}
+        self.assertIn("FAILED tests/sim/test_calibrate_fit.py::test_sim", reports["sim-slow"])
+        self.assertIn("FAILED tests/sim/test_calibrate_fit.py::test_sim", reports["sim-slow-2"])
+
     def test_one_failed_stage_keeps_its_markers_and_tail(self):
         log = "line\n" * 5 + "FAILED tests/a.py::test_b - AssertionError\n=== 1 failed, 3 passed in 1.2s ==="
         self.stage("unit", 1, log)

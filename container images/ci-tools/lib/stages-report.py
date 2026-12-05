@@ -81,6 +81,12 @@ def cut_report(report, limit):
     if not sep:
         return cut(report, limit)
     if len(markers) >= limit:
+        # pytest's FAILED/ERROR lines name the tests: keep them from their
+        # start (a cut node id still names its file and test prefix) rather
+        # than a head and tail of the whole marker block.
+        named = [line for line in markers.splitlines() if line.startswith(("FAILED ", "ERROR "))]
+        if named:
+            return "\n".join(named)[:limit]
         return cut(markers, limit)
     return markers + sep + cut(tail, limit - len(markers) - len(sep)) if limit - len(markers) > len(sep) else markers
 
