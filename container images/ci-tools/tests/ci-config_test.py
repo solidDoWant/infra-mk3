@@ -110,8 +110,8 @@ class Selection(unittest.TestCase):
     def setUp(self):
         self.config = load(BASE)
 
-    def select(self, event, files=()):
-        return ci_config.select(self.config, event, list(files))
+    def select(self, event, files=(), labels=()):
+        return ci_config.select(self.config, event, list(files), list(labels))
 
     def test_a_push_runs_every_stage_but_push_false(self):
         self.assertEqual(self.select("push"), ["lint", "unit", "e2e", "docs"])
@@ -130,6 +130,15 @@ class Selection(unittest.TestCase):
 
     def test_no_change_runs_nothing(self):
         self.assertEqual(self.select("pull_request", []), [])
+
+    def test_the_ci_full_label_runs_every_stage(self):
+        self.assertEqual(self.select("pull_request", ["README.md"], ["bug", "ci:full"]), ["lint", "unit", "e2e", "docs", "slow"])
+
+    def test_other_labels_keep_the_paths(self):
+        self.assertEqual(self.select("pull_request", ["README.md"], ["ci:fullish", "full"]), ["docs"])
+
+    def test_the_ci_full_label_does_not_change_a_push(self):
+        self.assertEqual(self.select("push", [], ["ci:full"]), ["lint", "unit", "e2e", "docs"])
 
     def test_ignore_is_gitignore_like(self):
         config = load(BASE.replace("    with: ./test/e2e/build-images.sh\n", "    with: ./test/e2e/build-images.sh\n    ignore: [\"**/*_test.go\", \"!test/e2e/**\"]\n"))

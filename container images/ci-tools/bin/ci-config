@@ -54,10 +54,12 @@ Which stages a pull request runs: a stage with `paths` runs when a changed
 file matches one of them; a stage without `paths` runs when a changed file
 is not `not-code` and not ignored by the stage's `ignore` (gitignore-like:
 the last matching pattern wins, and `!` un-ignores). A push runs every stage with `push` not false. A release
-runs only the release. Globs: `*` stays inside one path segment, `**` spans
+runs only the release. A pull request with the label `ci:full` (in
+CI_PR_LABELS, comma-separated) runs every stage, whatever it changed. Globs: `*` stays inside one path segment, `**` spans
 any number of segments.
 """
 import json
+import os
 import pathlib
 import re
 import sys
@@ -66,6 +68,8 @@ import yaml
 
 STAGE_NAME = re.compile(r"^[a-z][a-z0-9-]{0,30}$")
 RESERVED = {"release", "cleanup", "test-guard"}
+# A pull request label that selects every stage.
+FULL_LABEL = "ci:full"
 TOP = {"version", "image", "env", "not-code", "stages", "cleanup", "test-guard", "release"}
 STAGE_KEYS = {"run", "run-pull-request", "paths", "ignore", "push", "own-tree", "kind", "with"}
 RELEASE_KEYS = {"assets", "build", "images", "charts", "chart-registry"}
@@ -217,12 +221,14 @@ def ignored(path, patterns):
     return result
 
 
-def select(config, event, files):
+def select(config, event, files, labels=()):
     if event == "release":
         return ["release"]
     stages = config["stages"]
     if event == "push":
         return [name for name, s in stages.items() if s["push"]]
+    if FULL_LABEL in labels:
+        return list(stages)
     code = [f for f in files if not matches(f, config["not-code"])]
     chosen = []
     for name, s in stages.items():
@@ -253,7 +259,8 @@ def main(argv):
                 return 2
             config = load(rest[1] if len(rest) > 1 else "ci.yaml")
             files = [line.strip() for line in sys.stdin if line.strip()] if rest[0] == "pull_request" else []
-            print(" ".join(select(config, rest[0], files)))
+            labels = [label.strip() for label in os.environ.get("CI_PR_LABELS", "").split(",") if label.strip()]
+            print(" ".join(select(config, rest[0], files, labels)))
             return 0
     except Invalid as error:
         print(error, file=sys.stderr)
