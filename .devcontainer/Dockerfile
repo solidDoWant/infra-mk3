@@ -201,7 +201,7 @@ RUN curl -fsSL https://nixos.org/releases/nix/nix-install.sh | sh -s -- --daemon
     echo "system-features = nixos-test benchmark big-parallel kvm" >> /etc/nix/nix.conf
 
 # SOPS configuration
-ENV SOPS_AGE_KEY_FILE=keys/primary.key
+ENV SOPS_AGE_KEY_FILE=keys/primary-pq.key
 
 # Taskfile experiments
 ENV TASK_X_ENV_PRECEDENCE=1
