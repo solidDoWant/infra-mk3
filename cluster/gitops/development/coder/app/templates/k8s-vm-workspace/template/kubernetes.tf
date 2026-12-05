@@ -103,11 +103,11 @@ locals {
   # (Normalize the version: dots are not RFC1123-safe in the name suffix.)
   root_dv_name = "${local.name}-root-${replace(local.image_version, ".", "-")}${local.enable_desktop ? "-desktop" : ""}"
 
-  # Harbor pull secret (development ns). It is a dockerconfigjson (used by the
-  # coder deployment as an imagePullSecret) that ALSO carries accessKeyId/secretKey
-  # keys (see coder-pull-credentials.sops.yaml) so CDI's pod-pull importer can
-  # authenticate to Harbor for the root DataVolume import (see vm.tf).
-  image_pull_secret = "coder-pull-credentials"
+  # Harbor credentials (development ns) for CDI's pod-pull importer, with the
+  # accessKeyId/secretKey keys it reads, so it can authenticate to Harbor for the
+  # root DataVolume import (see vm.tf). Generated from harbor-operator's robot
+  # Secret (coder/app/harbor-pull-robot.yaml, harbor-pull-cdi-credentials.yaml).
+  image_pull_secret = "coder-harbor-pull-cdi"
 
   # ServiceAccount the launcher pod runs as: this workspace's own (github.tf),
   # so githubgate can tell workspaces apart. The guest's Teleport and toolgate

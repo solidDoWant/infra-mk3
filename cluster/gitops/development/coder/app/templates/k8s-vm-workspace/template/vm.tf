@@ -41,8 +41,8 @@ resource "kubectl_manifest" "root_datavolume" {
         registry = {
           url = "docker://${local.vm_root_image}"
           # Default (pod) pullMethod: the CDI importer authenticates to Harbor
-          # with the accessKeyId/secretKey keys on this secret (added alongside
-          # the dockerconfigjson - see coder-pull-credentials.sops.yaml). node
+          # with the accessKeyId/secretKey keys on this secret (see
+          # local.image_pull_secret in kubernetes.tf). node
           # pullMethod would skip pod-egress netpols but can't do this private-
           # registry auth. Registry import reads the /disk/*.qcow2 from the image.
           secretRef = local.image_pull_secret
