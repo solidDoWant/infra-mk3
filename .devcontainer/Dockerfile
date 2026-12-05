@@ -1,8 +1,29 @@
+# age, from the GitHub release. The release has no checksums file; each
+# archive is checked against its Sigsum proof, as upstream's SIGSUM.md describes.
+FROM mirror.gcr.io/library/golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS age
+ARG TARGETARCH
+# renovate: datasource=github-releases depName=FiloSottile/age
+ARG AGE_VERSION=v1.4.0
+# renovate: datasource=go depName=sigsum.org/sigsum-go
+ARG SIGSUM_VERSION=v0.13.1
+RUN go install "sigsum.org/sigsum-go/cmd/sigsum-verify@${SIGSUM_VERSION}" && \
+    mkdir -p /tmp/age /out && cd /tmp/age && \
+    printf '%s\n' \
+        'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIM1WpnEswJLPzvXJDiswowy48U+G+G1kmgwUE2eaRHZG' \
+        'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAz2WM5CyPLqiNjk7CLl4roDXwKhQ0QExXLebukZEZFS' \
+        > age-sigsum-key.pub && \
+    ARCHIVE="age-${AGE_VERSION}-linux-${TARGETARCH}.tar.gz" && \
+    wget -q "https://github.com/FiloSottile/age/releases/download/${AGE_VERSION}/${ARCHIVE}" \
+        "https://github.com/FiloSottile/age/releases/download/${AGE_VERSION}/${ARCHIVE}.proof" && \
+    sigsum-verify -k age-sigsum-key.pub -P sigsum-generic-2025-1 "${ARCHIVE}.proof" < "${ARCHIVE}" && \
+    tar -xzf "${ARCHIVE}" && \
+    find age -maxdepth 1 -type f -name 'age*' -exec install -m 0755 {} /out/ \;
+
 FROM mcr.microsoft.com/devcontainers/base:ubuntu26.04@sha256:b1e3b08610ae0b2599f57c3a492eebc93d1d26dbaefb4a0bad0caa7149e4ec95
 
 # Generally helpful tools
 RUN apt update && apt install --no-install-recommends -y \
-    file sshpass minicom age whois yq iputils-ping p7zip \
+    file sshpass minicom whois yq iputils-ping p7zip \
     xorriso parted dosfstools mtools dnsutils redis-tools \
     inotify-tools uuid-runtime postgresql-common
 
@@ -38,6 +59,9 @@ RUN /tmp/install-racadm.sh
 
 # yq
 COPY --from=mikefarah/yq:4.54.3@sha256:7834187596ad56fd5a81436114e0b0b9dd54c91bb43946d1f7145b2be5f9c3d2 /usr/bin/yq /usr/local/bin/yq
+
+# age (pinned upstream release; post-quantum keys need >= v1.3.0)
+COPY --from=age /out/ /usr/local/bin/
 
 # gomplate
 COPY --from=hairyhenderson/gomplate:stable@sha256:9c73c3cacc598cc9d926c67c5548901a4a4ee2223d29a2dacc910a68a5dfd684 /gomplate /usr/local/bin/gomplate
