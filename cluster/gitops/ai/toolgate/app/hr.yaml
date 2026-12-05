@@ -241,6 +241,15 @@ spec:
     embeddings:
       server:
         enabled: true
+        # Idles at ~480 MiB; embedding the grafana template's tool rows
+        # (many long descriptions) peaks past the chart's 768Mi default and
+        # OOM-looped the server, as the gateway retries every 30s.
+        resources:
+          requests:
+            cpu: 500m
+            memory: 1536Mi
+          limits:
+            memory: 1536Mi
         cache:
           # The chart creates `toolgate-models` once (Helm keeps it on
           # uninstall). RWX so the pre-upgrade download Job can mount it while
