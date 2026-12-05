@@ -1,0 +1,21 @@
+---
+# Pulls from the tug2 Harbor project (development/harbor/operator/config):
+# the game-server VM's disk image (CDI), the images the VM's Docker runs, and
+# the tug2 service images. harbor-operator creates the robot and writes its
+# credentials as a dockerconfigjson Secret; harbor-pull-credentials-policy.yaml
+# turns that into tug2-pull-credentials.
+apiVersion: harbor.soliddowant.dev/v1alpha1
+kind: HarborProjectRobot
+metadata:
+  name: tug2-pull
+spec:
+  projectRef:
+    namespace: development
+    name: tug2
+  description: Pulls the Insurgency server VM and tug2 service images (tug2 namespace)
+  permissions:
+    - resource: repository
+      action: pull
+  secret:
+    dockerConfigJSON:
+      name: tug2-harbor-pull
