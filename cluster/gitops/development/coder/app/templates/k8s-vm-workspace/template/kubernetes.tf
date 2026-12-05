@@ -107,7 +107,9 @@ locals {
   # accessKeyId/secretKey keys it reads, so it can authenticate to Harbor for the
   # root DataVolume import (see vm.tf). Generated from harbor-operator's robot
   # Secret (coder/app/harbor-pull-robot.yaml, harbor-pull-cdi-credentials.yaml).
-  image_pull_secret = "coder-harbor-pull-cdi"
+  # Don't rename it: existing root DataVolumes name it, and CDI refuses spec
+  # changes, so a new name fails the workspace update.
+  image_pull_secret = "coder-pull-credentials"
 
   # ServiceAccount the launcher pod runs as: this workspace's own (github.tf),
   # so githubgate can tell workspaces apart. The guest's Teleport and toolgate
