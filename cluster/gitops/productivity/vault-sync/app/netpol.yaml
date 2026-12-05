@@ -5,7 +5,7 @@ metadata:
   name: obsidian-vault-sync
 specs:
   - description: server
-    endpointSelector: # &server_selector
+    endpointSelector: &server_selector
       matchLabels:
         app.kubernetes.io/name: obsidian-vault-sync
         app.kubernetes.io/instance: obsidian-vault-sync
@@ -67,20 +67,19 @@ specs:
               io.kubernetes.pod.namespace: networking
               app.kubernetes.io/name: ingress-gateways
               gateway.networking.k8s.io/gateway-name: external-gateway
-        toPorts: # &api_ports
+        toPorts: &api_ports
           - ports:
               - port: "8080"
                 protocol: TCP
-      # Disabled until needed
       # Export job's escrow rotation (`export rotate-escrow`) calls the
       # job-only EscrowJobService
-      # - fromEndpoints:
-      #     - &export_selector
-      #       matchLabels:
-      #         app.kubernetes.io/name: obsidian-vault-sync
-      #         app.kubernetes.io/instance: obsidian-vault-sync
-      #         app.kubernetes.io/controller: export
-      #   toPorts: *api_ports
+      - fromEndpoints:
+          - &export_selector
+            matchLabels:
+              app.kubernetes.io/name: obsidian-vault-sync
+              app.kubernetes.io/instance: obsidian-vault-sync
+              app.kubernetes.io/controller: export
+        toPorts: *api_ports
       # Metrics scraping
       - fromEndpoints:
           - matchLabels:
@@ -98,8 +97,7 @@ specs:
       - *to_postgres
       # S3 (RGW) via the internal gateway
       - *to_internal_gateway
-      # Disabled until needed
-      # # Escrow rotation (`export rotate-escrow -server`) via the in-cluster Service
-      # - toEndpoints:
-      #     - *server_selector
-      #   toPorts: *api_ports
+      # Escrow rotation (`export rotate-escrow -server`) via the in-cluster Service
+      - toEndpoints:
+          - *server_selector
+        toPorts: *api_ports
