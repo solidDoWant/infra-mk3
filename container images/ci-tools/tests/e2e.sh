@@ -63,6 +63,16 @@ for s in lint unit docs; do t=$(stage_time "$s" ended); [ "$t" -gt "$others_ende
 [ "$last_started" -ge "$others_ended" ] || fail "the last stage started at $last_started, before the others ended at $others_ended: $(cat "$w/output")"
 [ "$(wc -l <"$w/with-runs")" -eq 1 ] || fail "the with job lint and unit share ran $(wc -l <"$w/with-runs") times, want once"
 
+echo "=== push: a superseded commit skips every stage"
+setup "$ws/e2e-superseded"
+(cd "$w/origin" && echo 'superseded-check: echo newer-commit' >>ci.yaml && git_ci commit -qam superseded)
+step push "$(head_of master)" || fail "superseded push run failed"
+got=$(stages_of)
+[ "$got" = "lint unit docs pipeline" ] || fail "superseded push reported '$got', want 'lint unit docs pipeline'"
+grep -q '"result": *"passed"\|"result": *"failed"' "$w/output" && fail "a superseded stage ran: $(cat "$w/output")"
+grep -q '"note": *"superseded: newer-commit"' "$w/output" || fail "the skipped stages carry no note: $(cat "$w/output")"
+[ -e "$w/with-runs" ] && fail "the with job ran on a superseded commit"
+
 echo "=== pull request: a docs-only change runs only docs and the test guard"
 setup "$ws/e2e-pr"
 change 'echo "More words." >>README.md'

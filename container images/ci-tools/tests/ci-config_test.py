@@ -60,6 +60,12 @@ class Checking(unittest.TestCase):
         self.assertIsNone(config["release"])
         self.assertFalse(config["test-guard"])
 
+    def test_a_superseded_check_is_a_command(self):
+        self.assertIsNone(load("version: 1\nstages:\n  a:\n    run: x\n")["superseded-check"])
+        config = load("version: 1\nsuperseded-check: ./check.sh\nstages:\n  a:\n    run: x\n")
+        self.assertEqual(config["superseded-check"], "./check.sh")
+        self.assertInvalid("version: 1\nsuperseded-check: ''\nstages:\n  a:\n    run: x\n", "superseded-check")
+
     def test_the_version_must_be_1(self):
         self.assertInvalid("version: 2\nstages:\n  a:\n    run: x\n", "version: must be 1")
 

@@ -49,10 +49,10 @@ class CiReportTest(unittest.TestCase):
     def tearDown(self):
         self.server.shutdown()
 
-    def run_report(self):
+    def run_report(self, stages=STAGES):
         env = dict(
             os.environ,
-            STAGES=json.dumps(STAGES),
+            STAGES=json.dumps(stages),
             CI_REPO="owner/repo",
             CI_REVISION="abc123",
             CI_GITHUB_API_URL=f"http://127.0.0.1:{self.server.server_port}",
@@ -70,6 +70,17 @@ class CiReportTest(unittest.TestCase):
         failed = json.loads(FakeGitHub.requests[0][2])
         self.assertEqual(failed["conclusion"], "failure")
         self.assertIn("; expected", failed["output"]["text"])
+
+    def test_skipped_stages_are_reported_as_skipped_and_the_run_passes(self):
+        note = "superseded: abc123def456"
+        result = self.run_report([{"name": "lint", "result": "skipped", "note": note},
+                                  {"name": "unit", "result": "passed"}])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        skipped, passed = (json.loads(r[2]) for r in FakeGitHub.requests)
+        self.assertEqual(skipped["conclusion"], "skipped")
+        self.assertEqual(skipped["output"]["text"], note)
+        self.assertNotIn("started_at", skipped)
+        self.assertEqual(passed["conclusion"], "success")
 
     def test_a_refused_check_run_logs_the_response_body(self):
         FakeGitHub.status = 400

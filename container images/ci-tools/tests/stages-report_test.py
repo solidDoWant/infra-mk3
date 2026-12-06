@@ -158,6 +158,11 @@ class StagesReportTest(unittest.TestCase):
         self.assertIn("line 39", report)
         self.assertNotIn("line 19\n", report)
 
+    def test_a_skipped_stage_carries_its_note_and_no_report(self):
+        self.stage("sim", "skipped", log="superseded: abc123def456\n")
+        _, summaries = self.run_report("sim")
+        self.assertEqual(summaries, [{"name": "sim", "result": "skipped", "note": "superseded: abc123def456"}])
+
     def test_a_stage_without_an_exit_status_failed(self):
         self.stage("e2e", None)
         _, summaries = self.run_report("e2e")

@@ -35,7 +35,8 @@ def main():
     failed = []
     for stage in stages:
         passed = stage["result"] == "passed"
-        if not passed:
+        skipped = stage["result"] == "skipped"
+        if not passed and not skipped:
             failed.append(stage["name"])
         # A passed stage carries no times (stages-report.py keeps the result small).
         took = f" in {stage['seconds']}s" if "seconds" in stage else ""
@@ -45,9 +46,9 @@ def main():
             "name": "stage: " + stage["name"],
             "head_sha": revision,
             "status": "completed",
-            "conclusion": "success" if passed else "failure",
+            "conclusion": "success" if passed else "skipped" if skipped else "failure",
             "details_url": os.environ.get("DETAILS_URL", ""),
-            "output": {"title": title, "summary": title, "text": stage.get("report", "")},
+            "output": {"title": title, "summary": title, "text": stage.get("report", stage.get("note", ""))},
         }
         if "started" in stage and "ended" in stage:
             body["started_at"] = iso(stage["started"])

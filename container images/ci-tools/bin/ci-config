@@ -43,6 +43,10 @@ ci.yaml, version 1:
         last: true            # starts after every other stage has finished
     cleanup:
       keep-images: ./scripts/ci/e2e-images.sh --node   # prints images to keep
+    superseded-check: ./scripts/ci/run-superseded.sh   # push runs only: run in the
+                              # checkout before any stage; exit 0 = a newer commit
+                              # exists, so every stage is reported skipped with
+                              # the command's first output line
     test-guard: true          # a `test-guard` stage on every pull request:
                               # `make test-guard`, with the PR's labels in
                               # TEST_GUARD_PR_LABELS (comma-separated)
@@ -73,7 +77,7 @@ STAGE_NAME = re.compile(r"^[a-z][a-z0-9-]{0,30}$")
 RESERVED = {"release", "cleanup", "test-guard"}
 # A pull request label that selects every stage.
 FULL_LABEL = "ci:full"
-TOP = {"version", "image", "env", "not-code", "stages", "cleanup", "test-guard", "release"}
+TOP = {"version", "image", "env", "not-code", "stages", "cleanup", "test-guard", "release", "superseded-check"}
 STAGE_KEYS = {"run", "run-pull-request", "paths", "ignore", "push", "own-tree", "kind", "with", "last"}
 RELEASE_KEYS = {"assets", "build", "images", "charts", "chart-registry"}
 
@@ -168,6 +172,9 @@ def normalize(doc):
     need(isinstance(cleanup, dict) and set(cleanup) <= {"keep-images"}, "cleanup", "may only have `keep-images`")
     keep_images = command(cleanup["keep-images"], "cleanup.keep-images") if "keep-images" in cleanup else None
 
+    superseded_check = doc.get("superseded-check")
+    if superseded_check is not None:
+        command(superseded_check, "superseded-check")
     test_guard = doc.get("test-guard", False)
     need(isinstance(test_guard, bool), "test-guard", "must be true or false")
     if test_guard:
@@ -209,6 +216,7 @@ def normalize(doc):
         "stages": out_stages,
         "cleanup": {"keep-images": keep_images},
         "test-guard": test_guard,
+        "superseded-check": superseded_check,
         "release": release,
     }
 
