@@ -1,0 +1,15 @@
+---
+# Lets a project's master push runs start before its pull request runs when
+# the CI nodes are full. It never evicts anything (preemptionPolicy Never): a
+# pending master pod is only scheduled ahead of pending pull request pods. A
+# project's .tekton/push.yaml sets it on its pods
+# (taskRunTemplate.podTemplate.priorityClassName). Owner decision, 2026-12-06
+# (insurgency-mapgen #1359).
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: ci-master-push
+value: 1000
+preemptionPolicy: Never
+globalDefault: false
+description: CI master push runs start before pull request runs; never preempts.
