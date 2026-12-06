@@ -38,7 +38,7 @@ def main():
         skipped = stage["result"] == "skipped"
         if not passed and not skipped:
             failed.append(stage["name"])
-        # A passed stage carries no times (stages-report.py keeps the result small).
+        # A skipped stage carries no time (stages-report.py keeps the result small).
         took = f" in {stage['seconds']}s" if "seconds" in stage else ""
         title = f"{stage['name']} {stage['result']}{took}"
         print(title)

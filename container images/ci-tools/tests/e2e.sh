@@ -54,8 +54,8 @@ step push "$(head_of master)" || fail "push run failed"
 got=$(stages_of)
 [ "$got" = "lint unit docs pipeline cleanup" ] || fail "push ran '$got', want 'lint unit docs pipeline cleanup'"
 grep -q '"result": *"failed"' "$w/output" && fail "a push stage failed"
-# A passed stage's times are not in the result (it carries only name and
-# result): read them from the files ci-stages wrote for each stage.
+# A passed stage's start and end are not in the result (only its seconds):
+# read them from the files ci-stages wrote for each stage.
 stage_time() { case "$2" in started) cat "$w/ci/out/$1.start" ;; ended) cat "$w/ci/out/$1.end" ;; esac; }
 last_started=$(stage_time pipeline started)
 others_ended=0
