@@ -174,15 +174,16 @@ def wrapped_length(text):
 TABLE_ONLY = ("memory_peak_bytes", "cpu_seconds")
 
 
-# A passed stage's times are left out of the result: the report task needs
-# only its name and result, and with 15 stages the times alone filled the
-# result, so a failed stage's report was cut to nothing.
-PASSED_KEYS = ("name", "result", "note")
+# A passed stage carries only its name, result and duration (one integer):
+# with 15 stages its start and end times filled the result, so a failed
+# stage's report was cut to nothing. Projects read the duration from the
+# check run title (`<name> passed in <N>s`) to watch stage times.
+PASSED_KEYS = ("name", "result", "seconds", "note")
 
 
 def encode(summaries):
     result = [
-        {key: value for key, value in s.items() if key not in TABLE_ONLY and (s["result"] == "failed" or key in PASSED_KEYS)}
+        {key: value for key, value in s.items() if key not in TABLE_ONLY and (s["result"] == "failed" or key in PASSED_KEYS and not (key == "seconds" and s["result"] == "skipped"))}
         for s in summaries
     ]
     return json.dumps(result, separators=(",", ":"))

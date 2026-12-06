@@ -114,7 +114,7 @@ class StagesReportTest(unittest.TestCase):
         self.stage("lint", 0, stats="memory_peak 2147483648\nusage_usec 30000000\n")
         with contextlib.redirect_stdout(io.StringIO()) as printed:
             _, summaries = self.run_report("lint")
-        self.assertEqual(summaries, [{"name": "lint", "result": "passed"}])
+        self.assertEqual(summaries, [{"name": "lint", "result": "passed", "seconds": 60}])
         self.assertIn("lint         passed    60s", printed.getvalue())
 
     def test_the_table_shows_memory_and_cpu_use(self):
@@ -145,7 +145,7 @@ class StagesReportTest(unittest.TestCase):
         raw, summaries = self.run_report(*names, "sim")
         self.assertLessEqual(len(self.termination_message(raw)), TERMINATION_BUDGET)
         self.assertIn("FAILED tests/sim/test_resim.py::test_case_number_0_re_simulates", summaries[-1]["report"])
-        self.assertNotIn("seconds", json.loads(raw)[0])
+        self.assertEqual(json.loads(raw)[0], {"name": "lint", "result": "passed", "seconds": 60})
 
     def test_a_stage_that_exited_non_zero_failed_with_its_failure_lines_and_tail(self):
         log = "ok  a\n--- FAIL: TestPush (0.1s)\n    Error Trace: push_test.go:12\n" + "".join(f"line {n}\n" for n in range(40))
