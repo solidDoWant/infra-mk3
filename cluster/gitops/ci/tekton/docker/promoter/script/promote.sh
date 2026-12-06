@@ -1,7 +1,15 @@
 #!/bin/bash
-# Promotes the Docker cache of each project's newest successful push build on
+# Promotes the Docker cache of each project's newest finished push build on
 # its default branch to be the project's golden cache, which later builds clone
 # (../../golden-clone-policy.yaml).
+#
+# Finished means succeeded, or failed on its own (reason Failed). A failed
+# master build's caches are as valid as a passing one's (content-addressed
+# layers and compile caches). Promoting only passing builds deadlocked: a
+# change that made the tests recompile pushed every master run past its stage
+# time limit, and because none passed, the next run started from the old cache
+# and recompiled again. Cancelled and timed-out runs never promote: they were
+# stopped mid-write.
 #
 # Only those builds can promote: Pipelines-as-Code sets the event-type label
 # and branch annotation on PipelineRuns itself, overwriting anything a
@@ -55,12 +63,13 @@ promote_namespace() {
   branch="$(kubectl get namespace "$ns" -o jsonpath='{.metadata.annotations.ci\.home\.arpa/default-branch}')"
   [ -n "$branch" ] || return 0
 
-  # Newest successful push build on the default branch. The branch annotation
-  # is the pushed ref (refs/heads/<branch>).
+  # Newest finished push build on the default branch (see the header). The
+  # branch annotation is the pushed ref (refs/heads/<branch>).
   run="$(kubectl -n "$ns" get pipelineruns -l pipelinesascode.tekton.dev/event-type=push -o json | jq -r --arg b "$branch" '
     [.items[]
       | select((.metadata.annotations["pipelinesascode.tekton.dev/branch"] // "" | ltrimstr("refs/heads/")) == $b)
-      | select(any(.status.conditions[]?; .type == "Succeeded" and .status == "True"))]
+      | select(any(.status.conditions[]?; .type == "Succeeded"
+          and (.status == "True" or (.status == "False" and .reason == "Failed"))))]
     | sort_by(.status.completionTime) | last | .metadata.name // empty')"
   [ -n "$run" ] || return 0
 
