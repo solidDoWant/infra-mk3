@@ -37,18 +37,21 @@ def main():
         passed = stage["result"] == "passed"
         if not passed:
             failed.append(stage["name"])
-        title = f"{stage['name']} {stage['result']} in {stage['seconds']}s"
+        # A passed stage carries no times (stages-report.py keeps the result small).
+        took = f" in {stage['seconds']}s" if "seconds" in stage else ""
+        title = f"{stage['name']} {stage['result']}{took}"
         print(title)
         body = {
             "name": "stage: " + stage["name"],
             "head_sha": revision,
             "status": "completed",
             "conclusion": "success" if passed else "failure",
-            "started_at": iso(stage["started"]),
-            "completed_at": iso(stage["ended"]),
             "details_url": os.environ.get("DETAILS_URL", ""),
             "output": {"title": title, "summary": title, "text": stage.get("report", "")},
         }
+        if "started" in stage and "ended" in stage:
+            body["started_at"] = iso(stage["started"])
+            body["completed_at"] = iso(stage["ended"])
         # The Content-Type matters: without it urllib labels the body as a
         # form, and githubgate's method-override guard parses it as one and
         # fails closed (400 invalid_request) on any ';' in a stage's log.

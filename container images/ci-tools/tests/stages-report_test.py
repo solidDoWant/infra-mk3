@@ -110,13 +110,12 @@ class StagesReportTest(unittest.TestCase):
         self.assertIn("FAILED tests/a.py::test_b", summaries[0]["report"])
         self.assertIn("1 failed, 3 passed", summaries[0]["report"])
 
-    def test_a_stage_that_exited_zero_passed_with_its_time(self):
+    def test_a_stage_that_exited_zero_passed_and_its_time_is_in_the_table_only(self):
         self.stage("lint", 0, stats="memory_peak 2147483648\nusage_usec 30000000\n")
-        _, summaries = self.run_report("lint")
-        self.assertEqual(
-            summaries,
-            [{"name": "lint", "result": "passed", "started": 100, "ended": 160, "seconds": 60}],
-        )
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            _, summaries = self.run_report("lint")
+        self.assertEqual(summaries, [{"name": "lint", "result": "passed"}])
+        self.assertIn("lint         passed    60s", printed.getvalue())
 
     def test_the_table_shows_memory_and_cpu_use(self):
         self.stage("lint", 0, stats="memory_peak 2147483648\nusage_usec 30000000\n")
@@ -133,6 +132,20 @@ class StagesReportTest(unittest.TestCase):
         raw, summaries = self.run_report(*names, "e2e")
         self.assertLessEqual(len(self.termination_message(raw)), TERMINATION_BUDGET)
         self.assertIn("--- FAIL: TestTokenModeOnKind", summaries[-1]["report"])
+
+    def test_fifteen_passed_stages_leave_room_for_a_failed_stages_named_failures(self):
+        # insurgency-mapgen's master run: 14 passed stages with long names and
+        # times, and one failed pytest stage whose report came out empty.
+        names = ["lint", "unit", "sim-2", "sim-3", "sim-4", "sim-pipeline", "sim-slow", "sim-slow-2",
+                 "solve", "scripts", "trace-package", "docs", "chart", "cleanup"]
+        for name in names:
+            self.stage(name, 0, stats="memory_peak 3058642944\nusage_usec 224500000\n")
+        failed = "".join(f"FAILED tests/sim/test_resim.py::test_case_number_{n}_re_simulates - assert\n" for n in range(8))
+        self.stage("sim", 1, log="....\n=== short test summary info ===\n" + failed + "=== 8 failed, 970 passed in 1071.35s ===\n")
+        raw, summaries = self.run_report(*names, "sim")
+        self.assertLessEqual(len(self.termination_message(raw)), TERMINATION_BUDGET)
+        self.assertIn("FAILED tests/sim/test_resim.py::test_case_number_0_re_simulates", summaries[-1]["report"])
+        self.assertNotIn("seconds", json.loads(raw)[0])
 
     def test_a_stage_that_exited_non_zero_failed_with_its_failure_lines_and_tail(self):
         log = "ok  a\n--- FAIL: TestPush (0.1s)\n    Error Trace: push_test.go:12\n" + "".join(f"line {n}\n" for n in range(40))
