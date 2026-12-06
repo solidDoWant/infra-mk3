@@ -107,7 +107,7 @@ def stage_summary(out, name):
     stats = dict(line.split()[:2] for line in read(out / f"{name}.stats").splitlines() if len(line.split()) >= 2)
     summary = {
         "name": name,
-        "result": "passed" if exit_code == "0" else "failed",
+        "result": {"0": "passed", "skipped": "skipped"}.get(exit_code, "failed"),
         "started": int(start),
         "ended": int(end),
         "seconds": int(end) - int(start),
@@ -116,6 +116,9 @@ def stage_summary(out, name):
     }
     if summary["result"] == "failed":
         summary["report"] = failure_report(read(out / f"{name}.log"))
+    elif summary["result"] == "skipped":
+        # ci-stages wrote why (one short line) as the stage's log.
+        summary["note"] = read(out / f"{name}.log").strip()[:120]
     return summary
 
 
@@ -174,12 +177,12 @@ TABLE_ONLY = ("memory_peak_bytes", "cpu_seconds")
 # A passed stage's times are left out of the result: the report task needs
 # only its name and result, and with 15 stages the times alone filled the
 # result, so a failed stage's report was cut to nothing.
-PASSED_KEYS = ("name", "result")
+PASSED_KEYS = ("name", "result", "note")
 
 
 def encode(summaries):
     result = [
-        {key: value for key, value in s.items() if key not in TABLE_ONLY and (s["result"] != "passed" or key in PASSED_KEYS)}
+        {key: value for key, value in s.items() if key not in TABLE_ONLY and (s["result"] == "failed" or key in PASSED_KEYS)}
         for s in summaries
     ]
     return json.dumps(result, separators=(",", ":"))

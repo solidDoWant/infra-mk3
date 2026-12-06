@@ -99,10 +99,13 @@ spec:
           type: ClusterRole
           forceRename: ci-docker-cache-promoter
           rules:
+            # taskruns: a run whose stages were all skipped (superseded-check)
+            # is never promoted (promote.sh).
             - apiGroups:
                 - tekton.dev
               resources:
                 - pipelineruns
+                - taskruns
               verbs:
                 - get
                 - list

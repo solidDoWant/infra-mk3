@@ -116,6 +116,26 @@ in_image() {
 
 if [ "$event" = push ]; then
 	stages=$(ci-config stages push </dev/null)
+	# ci.yaml `superseded-check`: a master commit that a newer one already
+	# replaced skips its stages (reported as skipped, not passed) instead of
+	# running the whole suite on an old commit. Any exit but 0 runs as usual.
+	check=$(ci-config json </dev/null | jq -r '."superseded-check" // empty')
+	if [ -n "$check" ]; then
+		note=""
+		if note=$(in_image bash -c "$check" </dev/null 2>"$out/superseded-check.log"); then
+			note="superseded: $(printf '%s\n' "$note" | head -n 1)"
+			echo "ci-stages: $note; skipping every stage"
+			for stage in $stages; do
+				echo "$note" >"$out/$stage.log"
+				date +%s | tee "$out/$stage.start" >"$out/$stage.end"
+				echo skipped >"$out/$stage.exit"
+			done
+			# shellcheck disable=SC2086 # a list of stage names
+			python3 -I "$lib/stages-report.py" "$out" "$ci/stages.json" $stages
+			exit 0
+		fi
+		echo "ci-stages: superseded-check says run (exit non-zero); running every stage"
+	fi
 else
 	# The PR's changes: against its merge base with master.
 	# Both the old and the new path of a moved file.

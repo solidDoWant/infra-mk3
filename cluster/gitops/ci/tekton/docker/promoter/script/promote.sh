@@ -9,7 +9,9 @@
 # change that made the tests recompile pushed every master run past its stage
 # time limit, and because none passed, the next run started from the old cache
 # and recompiled again. Cancelled and timed-out runs never promote: they were
-# stopped mid-write.
+# stopped mid-write. A run whose stages were all skipped (ci.yaml
+# `superseded-check`: a newer commit replaced it) ran nothing, so it never
+# promotes either: it could otherwise replace a newer run's golden cache.
 #
 # Only those builds can promote: Pipelines-as-Code sets the event-type label
 # and branch annotation on PipelineRuns itself, overwriting anything a
@@ -65,9 +67,17 @@ promote_namespace() {
 
   # Newest finished push build on the default branch (see the header). The
   # branch annotation is the pushed ref (refs/heads/<branch>).
-  run="$(kubectl -n "$ns" get pipelineruns -l pipelinesascode.tekton.dev/event-type=push -o json | jq -r --arg b "$branch" '
+  # PipelineRuns whose ci TaskRun reported every stage as skipped.
+  local skipped
+  skipped="$(kubectl -n "$ns" get taskruns -l tekton.dev/pipelineTask=ci -o json | jq -c '
+    [.items[]
+      | select(any(.status.results[]?; .name == "output"
+          and ((.value | try fromjson catch []) as $s | ($s | length) > 0 and all($s[]; .result == "skipped"))))
+      | .metadata.labels["tekton.dev/pipelineRun"]]')"
+  run="$(kubectl -n "$ns" get pipelineruns -l pipelinesascode.tekton.dev/event-type=push -o json | jq -r --arg b "$branch" --argjson skipped "$skipped" '
     [.items[]
       | select((.metadata.annotations["pipelinesascode.tekton.dev/branch"] // "" | ltrimstr("refs/heads/")) == $b)
+      | select(.metadata.name as $n | $skipped | index($n) | not)
       | select(any(.status.conditions[]?; .type == "Succeeded"
           and (.status == "True" or (.status == "False" and .reason == "Failed"))))]
     | sort_by(.status.completionTime) | last | .metadata.name // empty')"
