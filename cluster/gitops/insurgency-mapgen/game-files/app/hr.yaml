@@ -161,12 +161,14 @@ spec:
       # agents' VM, never from git.
       # The simulator files built from the corpus maps (`mapgen sim map`), read
       # and written by the calibration pods at /sim-cache so a job doesn't
-      # rebuild them. Derived from game files: never in git.
+      # rebuild them. Derived from game files: never in git. 2Gi filled up
+      # once the walk tables gained a block per lost-area set (2026-12-06,
+      # Disk quota exceeded in a calibration); 20Gi leaves room for growth.
       sim-cache:
         forceRename: mapgen-sim-cache
         accessMode: ReadWriteMany
         storageClass: ssd-replicated-filesystem
-        size: 2Gi
+        size: 20Gi
         retain: true
         advancedMounts:
           download-dedicated-server: {}
