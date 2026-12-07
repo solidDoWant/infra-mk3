@@ -57,7 +57,7 @@ spec:
           },
           {
             "name": "restarts",
-            "expr": "sum(changes(vm_app_start_timestamp{job=~\"$job\",instance=~\"$instance\",cluster=~\"$cluster\"}[$__interval])) by(job,instance,cluster)",
+            "expr": "sum((changes(vm_app_start_timestamp{job=~\"$job\",instance=~\"$instance\",cluster=~\"$cluster\"}[$__interval]) > 0) unless on(job,instance,cluster) (vm_app_prev_shutdown_unclean{job=~\"$job\",instance=~\"$instance\",cluster=~\"$cluster\"} == 1)) by(job,instance,cluster)",
             "datasource": {
               "type": "prometheus",
               "uid": "$ds"
@@ -66,6 +66,18 @@ spec:
             "hide": false,
             "iconColor": "dark-yellow",
             "textFormat": "{{job}}:{{instance}} restarted"
+          },
+          {
+            "name": "unclean restarts",
+            "expr": "sum((changes(vm_app_start_timestamp{job=~\"$job\",instance=~\"$instance\",cluster=~\"$cluster\"}[$__interval]) > 0) and on(job,instance,cluster) (vm_app_prev_shutdown_unclean{job=~\"$job\",instance=~\"$instance\",cluster=~\"$cluster\"} == 1)) by(job,instance,cluster)",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "$ds"
+            },
+            "enable": true,
+            "hide": false,
+            "iconColor": "red",
+            "textFormat": "{{job}}:{{instance}} restarted after unclean shutdown"
           }
         ]
       },

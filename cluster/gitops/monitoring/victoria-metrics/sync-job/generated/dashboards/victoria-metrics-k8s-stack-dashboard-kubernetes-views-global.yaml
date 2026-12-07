@@ -2198,7 +2198,7 @@ spec:
                 "type": "prometheus",
                 "uid": "${datasource}"
               },
-              "expr": "sum(increase(container_oom_events_total{cluster=~\"$cluster\"}[$__rate_interval])) by(namespace,cluster) > 0",
+              "expr": "sum(increase(kube_pod_container_status_restarts_total{cluster=~\"$cluster\"}[$__rate_interval]) and on(namespace,pod,container,cluster) (kube_pod_container_status_last_terminated_reason{reason=\"OOMKilled\",cluster=~\"$cluster\"} == 1)) by(namespace,cluster) > 0",
               "editorMode": "code",
               "exemplar": true,
               "interval": "",
@@ -3151,6 +3151,6 @@ spec:
       },
       "timepicker": {},
       "uid": "k8s_views_global",
-      "version": 46,
+      "version": 47,
       "weekStart": ""
     }
