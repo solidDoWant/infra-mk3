@@ -1,0 +1,23 @@
+---
+# macOS can't use the tpm join method (go-attestation has no darwin TPM
+# support), so this uses a bound keypair with a preregistered static key. No
+# join secret exists: the private key is generated on the laptop and never
+# leaves it. Static keys require the insecure recovery mode, so the key file
+# alone is enough to join as this node: keep it root-only (0600).
+apiVersion: resources.teleport.dev/v2
+kind: TeleportProvisionToken
+metadata:
+  name: macbook-pro
+spec:
+  roles:
+    - Node
+  join_method: bound_keypair
+  bound_keypair:
+    onboarding:
+      # Generated on the laptop with:
+      # sudo tbot keypair create --proxy-server <proxy>:443 --static \
+      #   --static-key-path /var/lib/teleport/bound-keypair.key
+      # TODO this needs to move off of ed25519 as soon as Teleport supports it
+      initial_public_key: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINvqCQ60dEExUQ3lleUrHSmUbyRkYPefJfwHdfNLSq3z
+    recovery:
+      mode: insecure
