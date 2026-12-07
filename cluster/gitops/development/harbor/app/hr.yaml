@@ -9,8 +9,8 @@ spec:
   # Switch to the official chart once https://github.com/goharbor/harbor-helm/issues/2265 lands.
   url: oci://ghcr.io/home-operations/charts-mirror/harbor
   ref:
-    tag: 1.19.4
-    digest: sha256:a76528796ceea1a6d7a990a983bf5bc185af6bcc3253f51896f444d3ca219886
+    tag: 1.19.5
+    digest: sha256:0b90044230b36c60151a9263725bf515cd489a13db367c5c09d88603c655797d
   verify:
     provider: cosign
     matchOIDCIdentity:
@@ -84,7 +84,7 @@ spec:
     portal:
       image:
         repository: ghcr.io/goharbor/harbor-portal
-        tag: v2.15.4@sha256:01edf478505b21dba23a83c095f6ecac0c1e705690093edbab41e9a4d6754a75
+        tag: v2.16.0@sha256:60411e3b273d9b27aa8e95871c7f8f3e6b4de512e72e19f40fca910e60518c3c
       replicas: 2
       revisionHistoryLimit: 1
       podLabels: &external_access_labels
@@ -92,7 +92,7 @@ spec:
     core:
       image:
         repository: ghcr.io/goharbor/harbor-core
-        tag: v2.15.4@sha256:7d2ba5304a729887cdec7cb222a82b500278423de230ae5150c386a6c332b112
+        tag: v2.16.0@sha256:9174a38ef7de02a6b2aa228906465e0e46426ba6f3e6c900cd6090ceaec1c3e7
       replicas: 2
       revisionHistoryLimit: 1
       podLabels: *external_access_labels
@@ -141,7 +141,7 @@ spec:
     jobservice:
       image:
         repository: ghcr.io/goharbor/harbor-jobservice
-        tag: v2.15.4@sha256:f143578ef30e2be5c48873298257ed0fca31545025958c534e536a06765d2b82
+        tag: v2.16.0@sha256:0f55399b8b8316f30976a5474c4cecb3641ee988496e68f3c218ecc7e1324ab4
       replicas: 2
       revisionHistoryLimit: 1
       jobLoggers:
@@ -153,11 +153,11 @@ spec:
       registry:
         image:
           repository: ghcr.io/goharbor/registry-photon
-          tag: v2.15.4@sha256:dc0cb388a6445c69c8a0c406679290d2991c9698833d9e6e86a23bdfaf2f83c3
+          tag: v2.16.0@sha256:c9c4f8a9376c7ae24f32e9212e56064f524cd8f0a23755618f2df99767b0ac3e
       controller:
         image:
           repository: ghcr.io/goharbor/harbor-registryctl
-          tag: v2.15.4@sha256:30bd1ace4e3bb390d75b84673f98ddb4a69fcc6d116932ea764391df01943fb7
+          tag: v2.16.0@sha256:f2b22ddb6d65e91c676d9bf5e28ecd50ef22d5430d9941eb51a57f6e33c0d3bc
       replicas: 2
       revisionHistoryLimit: 1
       credentials:
@@ -167,7 +167,7 @@ spec:
     trivy:
       image:
         repository: ghcr.io/goharbor/trivy-adapter-photon
-        tag: v2.15.4@sha256:813ca81b4a4ea0f44f5fa81cca2645eeb58d4b1f6c66b428df9d506174bb71d9
+        tag: v2.16.0@sha256:36ab1b63ba2ac230e7f9f5d2725fe999a27b1fc270b7b5ae1419fd8f46b0b969
       replicas: 2
       resources:
         requests:
@@ -207,7 +207,7 @@ spec:
       internal:
         image:
           repository: ghcr.io/goharbor/valkey-photon
-          tag: v2.15.4@sha256:bb022e8f236f56f53cee7bb1f609595e497da67d829048e0af2284f97e6eb54f
+          tag: v2.16.0@sha256:44fa260f5bbe7b47dbf52c57120f1cdf155edfba5a036e1591934f65ddf89f55
       # This does not currently work due to https://github.com/envoyproxy/envoy/issues/41659
       # type: external
       # external:
@@ -217,7 +217,7 @@ spec:
     exporter:
       image:
         repository: ghcr.io/goharbor/harbor-exporter
-        tag: v2.15.4@sha256:9ffede33dc519b4be035596a72f00f354754a22a3769077731f81ee7d6852f4f
+        tag: v2.16.0@sha256:0e002533db7a31dcd5895cebfaf3086f15da9550524a3be02f466ddeb8c94d18
       revisionHistoryLimit: 1
       # TODO, this will require changing the ServiceMonitor to avoid metric duplication
       # replicas: 2
