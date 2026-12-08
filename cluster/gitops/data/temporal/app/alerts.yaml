@@ -93,10 +93,23 @@ spec:
 
         # NotFound lookups (GetTaskQueueUserData, ~3k/week) and optimistic-concurrency
         # conflicts are routine; shard ownership moves on every history restart.
+        # ResourceExhausted from the worker service is the 12-hourly task queue
+        # scavenger tripping the worker's own persistence QPS limiter (32
+        # concurrent lookups over every task queue). It retries forever and
+        # still finishes, so it is not a fault. Every short-lived mapgen worker
+        # pod leaves a sticky queue behind, so the burst grows with mapgen use.
         - alert: TemporalPersistenceErrors
           expr: |
             sum by (service_name, operation, error_type) (
-              increase(persistence_error_with_type{error_type!~".*(NotFound|ConditionFailed|ShardOwnershipLost).*"}[15m])
+              increase(persistence_error_with_type{
+                service_name!="worker",
+                error_type!~".*(NotFound|ConditionFailed|ShardOwnershipLost).*"
+              }[15m])
+              or
+              increase(persistence_error_with_type{
+                service_name="worker",
+                error_type!~".*(NotFound|ConditionFailed|ShardOwnershipLost|ResourceExhausted).*"
+              }[15m])
             ) > 5
           labels:
             severity: warning
