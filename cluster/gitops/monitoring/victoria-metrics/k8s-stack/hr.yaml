@@ -681,6 +681,10 @@ spec:
           securityContext:
             # Needed for raw NVMe ioctl access via /dev/nvmeN.
             privileged: true
+            # The chart merges containerSecurityContext into each sidecar, and
+            # from node-exporter chart 6.0.0 that sets this to false, which
+            # the API server rejects together with privileged.
+            allowPrivilegeEscalation: true
             runAsUser: 0
             runAsNonRoot: false
             readOnlyRootFilesystem: true
