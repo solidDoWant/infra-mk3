@@ -208,6 +208,11 @@ spec:
         # derives this from vmalert's image tag.
         clusterVersion: v1.154.0-enterprise-cluster
         replicationFactor: &replication_factor 2
+        # Accepts the VictoriaMetrics Enterprise ESA (https://victoriametrics.com/legal/esa/):
+        # the operator passes -eula to every component of the cluster. Since
+        # v1.156.0 this replaces the license key.
+        license:
+          acceptEULA: true
         # Non-root user, limited disk write access, drop capabilities, etc.
         useStrictSecurity: true
         # This is an application-aware load balancer which should better
@@ -218,10 +223,6 @@ spec:
             image:
               repository: quay.io/victoriametrics/vmauth
               tag: v1.158.0-enterprise@sha256:35c44bb2202387bfe9ebb9759cba2e0f53e01c194ba7faf045a35a56488a3de3
-            extraArgs:
-              # Accept the VictoriaMetrics Enterprise ESA (https://victoriametrics.com/legal/esa/).
-              # From v1.156.0 this replaces the license key; it's set on every enterprise component.
-              eula: "true"
             podMetadata:
               labels:
                 endpoints.netpols.home.arpa/time-series-supplier: "true"
@@ -260,7 +261,6 @@ spec:
               # or the operator re-injects one.
               memory: *vmselect_memory
           extraArgs:
-            eula: "true"
             # Metrics from the last few weeks show a very low average memory usage (~5%). Increasing this
             # from the default of 60% should not increase the cache eviction rate, while allowing for
             # heavier queries.
@@ -309,7 +309,6 @@ spec:
           # This is outrageously high but I'd like to get the data in first so that I can
           # more easily tell which labels I can drop
           extraArgs:
-            eula: "true"
             maxLabelsPerTimeseries: "150"
         vmstorage:
           revisionHistoryLimitCount: 1
@@ -358,7 +357,6 @@ spec:
                 storageClassName: victoria-metrics-vmstorage
                 volumeMode: Filesystem
           extraArgs:
-            eula: "true"
             downsampling.period: *downsampling_period
             # Both vmagent replicas scrape every target, so each sample arrives
             # twice, milliseconds apart. Matches the scrape interval.
@@ -418,6 +416,9 @@ spec:
     # vmclusterlb URLs below are equivalent.
     vmalert:
       spec:
+        # Accepts the ESA, as on vmcluster.
+        license:
+          acceptEULA: true
         image:
           repository: quay.io/victoriametrics/vmalert
           tag: v1.158.0-enterprise@sha256:ca38e29324cebe682b9bee340496a9a7df974c4d2106b3ce4af7dbb82f5d78f6
@@ -439,7 +440,6 @@ spec:
           limits:
             memory: 500Mi
         extraArgs:
-          eula: "true"
           # This will be used in the "source" links in the alert messages.
           # This will add grafana links to alerts.
           external.url: https://grafana.${SECRET_PUBLIC_DOMAIN_NAME}
@@ -456,6 +456,9 @@ spec:
     vmagent:
       # TODO check each instance to verify that they're all scraping the same targets
       spec:
+        # Accepts the ESA, as on vmcluster.
+        license:
+          acceptEULA: true
         image:
           repository: quay.io/victoriametrics/vmagent
           tag: v1.158.0-enterprise@sha256:3c4ce22416953ab62c1d1ebdfc93996f8f6af683f4e9a0a53a0424cecde92e06
@@ -485,7 +488,6 @@ spec:
             # VM_VMAGENTDEFAULT_USEDEFAULTRESOURCES=false above.
             memory: *vmagent_memory
         extraArgs:
-          eula: "true"
           # This is because cilium is exporting a ton of metrics, largely due to some pods making IPv6 requests which are unsupported on my network.
           # TODO find the pods and fix them
           promscrape.maxScrapeSize: 32MiB
