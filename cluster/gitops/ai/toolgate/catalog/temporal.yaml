@@ -1,16 +1,16 @@
 ---
-# temporal-mcp: Temporal's official MCP server, reading (and, with approval,
-# starting) workflow runs in the cluster's Temporal namespaces.
+# temporal-mcp: Temporal's official MCP server, reading workflow runs in the
+# cluster's Temporal namespaces. It is read-only: the config does not set
+# `allow_writes`, so the server does not offer `start_workflow`.
 # https://github.com/temporalio/temporal-mcp
 #
 # Per-user: each user's instance calls Temporal with a Temporal access token
 # for that user, which toolgate gets by exchanging the user's toolgate token
 # at authentik ($${exchange:temporal}; config.tokenExchanges in
 # ../app/hr.yaml). Temporal's own authorizer then enforces the user's
-# `permissions` claim, so "Temporal users" can only read and "Temporal admins"
-# can also start runs. toolgate refreshes the token in the instance's Secret
-# at half its lifetime while the user calls the server, and temporal-mcp
-# re-reads the token file on every use, so nothing restarts.
+# `permissions` claim on each call. toolgate refreshes the token in the
+# instance's Secret at half its lifetime while the user calls the server, and
+# temporal-mcp re-reads the token file on every use, so nothing restarts.
 #
 # temporal-mcp without its own OAuth `auth` section refuses to listen on
 # anything but loopback, and needs a loopback Host header. toolgate already
@@ -28,8 +28,7 @@ spec:
     targets and check the connection, read a workflow run's state and event
     history or a summary of it, see a task queue's pollers and backlog, list
     search attributes, and search and count runs with Visibility queries.
-    Starting a workflow run needs approval. Calls run with your own Temporal
-    permissions.
+    Read-only. Calls run with your own Temporal permissions.
   scope: per-user
   idleStop: 1h
   # Stateless: replace running instances as soon as the template changes.
@@ -46,10 +45,6 @@ spec:
   endpoint:
     service: temporal
     port: 8931
-  tools:
-    # The one tool that changes anything.
-    start_workflow:
-      approval: required
   resources:
     # The exchanged Temporal token for the user who owns the instance.
     - apiVersion: v1
@@ -152,7 +147,7 @@ spec:
                 type: RuntimeDefault
             containers:
               - name: server
-                image: mirror.gcr.io/temporalio/temporal-mcp:0.0.7@sha256:201163dfe66f0e17cb928860cf9630f2a310862c34feb52a217b6725f37b395d
+                image: mirror.gcr.io/temporalio/temporal-mcp:0.0.8@sha256:8e832860a8b6c6e044acb5965d11ab7516d8f4624d177d1fc162596a9d4447f7
                 args:
                   - --config
                   - /etc/temporal-mcp/config.yaml
