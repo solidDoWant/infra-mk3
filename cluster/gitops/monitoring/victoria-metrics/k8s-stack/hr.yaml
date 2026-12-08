@@ -7,8 +7,8 @@ spec:
   interval: 1h
   url: oci://ghcr.io/victoriametrics/helm-charts/victoria-metrics-k8s-stack
   ref:
-    tag: 0.98.1
-    digest: sha256:686f866acd3e4edcb45721c904ab112bd410fd94fef697849928a1b8f254d07c
+    tag: 0.100.0
+    digest: sha256:b705b420320fc17d4c0b666596dfe927a1f4f0e78e9de5b8b308a1e37f89e40d
   verify:
     provider: cosign
     matchOIDCIdentity:
@@ -32,11 +32,11 @@ spec:
       fullnameOverride: victoria-metrics-operator
       image:
         repository: quay.io/victoriametrics/operator
-        tag: v0.75.2@sha256:237fac68b608c7ed7bc4c47ad25ebcb1cbe973c9a789661d2b6cfaa83093f87a
+        tag: v0.76.0@sha256:c0655485e33b4bcac00839f4842778fa807a9344d33729684a14f26e5a1e2755
       configReloader:
         image:
           repository: quay.io/victoriametrics/operator
-          tag: config-reloader-v0.75.2@sha256:6a997c5fe38692bff0384c0f113f8ab560f429d215649b16afc102ff81c80299
+          tag: config-reloader-v0.76.0@sha256:9cd445beaa43c3e6481918562c0aaa4e81c0afc9e10e2895f120b553b3079381
       crds:
         enabled: false
         plain: false
@@ -217,7 +217,7 @@ spec:
           spec:
             image:
               repository: quay.io/victoriametrics/vmauth
-              tag: v1.156.0-enterprise@sha256:3642e74646d082b916e5ab5929a63f669032ff7da7e7aef42f36788861d93902
+              tag: v1.158.0-enterprise@sha256:35c44bb2202387bfe9ebb9759cba2e0f53e01c194ba7faf045a35a56488a3de3
             extraArgs:
               # Accept the VictoriaMetrics Enterprise ESA (https://victoriametrics.com/legal/esa/).
               # From v1.156.0 this replaces the license key; it's set on every enterprise component.
@@ -236,7 +236,7 @@ spec:
           revisionHistoryLimitCount: 1
           image:
             repository: quay.io/victoriametrics/vmselect
-            tag: v1.156.0-enterprise-cluster@sha256:5d63620d7da4e92978bc4d315a3b5c09f0327998bc043ac34705f7f36ac42d07
+            tag: v1.158.0-enterprise-cluster@sha256:465bc8da73f5b9d7bb99f57e76cd17c035157669325d4dcdcf8b7adb2b71aeac
           resources:
             # Right-sized 2026-08-01 from 14d of metrics: p95 CPU 378m / peak
             # working set 526Mi (was 1 core / 8Gi).
@@ -292,7 +292,7 @@ spec:
           revisionHistoryLimitCount: 1
           image:
             repository: quay.io/victoriametrics/vminsert
-            tag: v1.156.0-enterprise-cluster@sha256:482e577052f598862e78c5107ae70fb159b7bcf17f2e15bf500941f7e1f53358
+            tag: v1.158.0-enterprise-cluster@sha256:dd7eccae4df4b3067dd8689590df658ceb618f91b6547b7be1a1e4c2a08d4f27
           resources:
             requests:
               memory: 1Gi
@@ -315,7 +315,7 @@ spec:
           revisionHistoryLimitCount: 1
           image:
             repository: quay.io/victoriametrics/vmstorage
-            tag: v1.156.0-enterprise-cluster@sha256:75e82759b4500b2567e982f686c2d4247f3e13ec695052fb9b5efc2e9b9c980b
+            tag: v1.158.0-enterprise-cluster@sha256:0a4fb17c516ca028bf457f276283a3cbe2654f8aa12bbe2563cea47c134f4a38
           # Peak RSS ~2.3Gi, idle ~1.3Gi
           resources:
             requests:
@@ -371,7 +371,7 @@ spec:
       spec:
         image:
           repository: quay.io/prometheus/alertmanager
-          tag: v0.35.0@sha256:5f6e66c01bd610aef6dd671642a52eee775fd3a89bd8788ebada33efaf373d10
+          tag: v0.35.1@sha256:03d4e362b9948eee910802ddac55f9175b320862a2de1fdef5206c3213875a09
         podDisruptionBudget:
           minAvailable: 1
         replicaCount: 2
@@ -420,7 +420,7 @@ spec:
       spec:
         image:
           repository: quay.io/victoriametrics/vmalert
-          tag: v1.156.0-enterprise@sha256:7b2b46796586138cadd43e04476f9691a06c0509e1df5b88aab34f1833731dcc
+          tag: v1.158.0-enterprise@sha256:ca38e29324cebe682b9bee340496a9a7df974c4d2106b3ce4af7dbb82f5d78f6
         podDisruptionBudget:
           minAvailable: 1
         replicaCount: 2
@@ -458,7 +458,7 @@ spec:
       spec:
         image:
           repository: quay.io/victoriametrics/vmagent
-          tag: v1.156.0-enterprise@sha256:a602300eef4ff48086d57fbb3ece39c28f22acf9037d455c26685562b76256a7
+          tag: v1.158.0-enterprise@sha256:3c4ce22416953ab62c1d1ebdfc93996f8f6af683f4e9a0a53a0424cecde92e06
         podDisruptionBudget:
           minAvailable: 1
         replicaCount: 2
@@ -545,7 +545,7 @@ spec:
             # and grafana-operator uninstalls it.
             plugin: true
             # renovate: datasource=custom.grafana-plugins depName=victoriametrics-metrics-datasource
-            version: "1.0.1"
+            version: "1.0.3"
     grafana:
       enabled: false
       forceDeployDatasource: true
@@ -640,6 +640,10 @@ spec:
         - --no-collector.nfsd
         - --no-collector.rapl
         - --no-collector.tapestats
+      # Replaces the chart's defaultArgs, which set this flag (and the
+      # fs-types-exclude flag, left at the exporter's default here). The flag
+      # must stay out of extraArgs: given twice, node exporter fails to start.
+      defaultArgs:
         # The default plus pod volumes, which the scrape drops anyway. Excluding
         # them also guards against duplicate mountpoints failing every scrape
         # with "collected before" (seen with siderolabs/talos#13352, where a

@@ -52,6 +52,19 @@ spec:
       for: 15m
       labels:
         severity: warning
+    - alert: TooManyMissedScrapes
+      annotations:
+        description: Job "{{ $labels.job }}" on instance {{ $labels.instance }} has
+          been skipping scheduled scrapes for the last 15m because previous scrapes
+          took too long to complete. It can be caused by high CPU usage, the growing
+          persistent queue, or high network latency between vmagent and the scrape
+          targets.
+        summary: Vmagent on instance {{ $labels.instance }} is skipping scheduled
+          scrapes
+      expr: rate(vm_promscrape_scrapes_missed_total[5m]) > 0
+      for: 15m
+      labels:
+        severity: warning
     - alert: ScrapePoolHasNoTargets
       annotations:
         description: |

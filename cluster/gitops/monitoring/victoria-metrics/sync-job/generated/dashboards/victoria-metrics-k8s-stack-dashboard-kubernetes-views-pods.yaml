@@ -2014,7 +2014,7 @@ spec:
                 "type": "prometheus",
                 "uid": "${datasource}"
               },
-              "expr": "sum(increase(container_oom_events_total{namespace=\"${namespace}\",pod=~\"${pod}\",container!=\"\",cluster=~\"$cluster\"}[$__rate_interval])) by(container,cluster) > 0",
+              "expr": "sum(increase(kube_pod_container_status_restarts_total{namespace=\"${namespace}\",pod=~\"${pod}\",container!=\"\",job=~\"$job\",cluster=~\"$cluster\"}[$__rate_interval]) and on(namespace,pod,container,cluster) (kube_pod_container_status_last_terminated_reason{reason=\"OOMKilled\",namespace=\"${namespace}\",pod=~\"${pod}\",container!=\"\",job=~\"$job\",cluster=~\"$cluster\"} == 1)) by(container,cluster) > 0",
               "editorMode": "code",
               "exemplar": true,
               "interval": "",
@@ -3048,6 +3048,6 @@ spec:
       },
       "timepicker": {},
       "uid": "k8s_views_pods",
-      "version": 42,
+      "version": 43,
       "weekStart": ""
     }
