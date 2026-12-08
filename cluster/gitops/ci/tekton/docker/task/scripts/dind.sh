@@ -374,6 +374,17 @@ sysctl -w fs.inotify.max_user_instances=8192 >/dev/null
   done
 ) &
 
+# A cloned cache can arrive full: a run that filled its disk and then failed is
+# still promoted to golden, and every later build clones it. dockerd then can't
+# even create its tmp dir ("no space left on device") and the build fails before
+# it starts (insurgency-mapgen, 2026-12-08). Start with an empty cache instead:
+# slower, but the build runs, and its disk becomes a healthy golden.
+used=$(df -P /var/lib/docker | awk 'NR == 2 { print $5 + 0 }')
+if [ "${used:-0}" -ge 90 ]; then
+  echo "docker disk is ${used}% full at start; clearing the cloned cache"
+  find /var/lib/docker -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+fi
+
 # Started through the image's own dind wrapper, which sets up cgroup v2
 # nesting first: it moves this process out of the root cgroup and delegates
 # every controller to the children. Without that, systemd in a container
