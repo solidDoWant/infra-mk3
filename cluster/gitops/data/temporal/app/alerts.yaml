@@ -77,11 +77,14 @@ spec:
 
     - name: temporal-service-health
       rules:
-        # Excludes errors that are normal API outcomes rather than server faults
+        # Excludes errors that are normal API outcomes rather than server faults.
+        # StickyWorkerUnavailable is matching saying the worker that cached a
+        # workflow is gone; history clears stickiness and redelivers the task
+        # on the normal queue. Short-lived mapgen worker pods hit this all day.
         - alert: TemporalServiceErrors
           expr: |
             sum by (service_name, error_type) (
-              increase(service_error_with_type{error_type!~".*(NotFound|AlreadyStarted|AlreadyExists|Canceled|ConditionFailed).*"}[15m])
+              increase(service_error_with_type{error_type!~".*(NotFound|AlreadyStarted|AlreadyExists|Canceled|ConditionFailed|StickyWorkerUnavailable).*"}[15m])
             ) > 5
           labels:
             severity: warning
