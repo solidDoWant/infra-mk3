@@ -82,16 +82,6 @@ spec:
       # An idle engine-check worker frees its slot after 30 s instead of the
       # default 300 s, so a PR's check isn't held behind an idle worker (#1109).
       engineCheckIdleExitSeconds: 30
-      # The calibration fit. Its own pool; no CPU limit, so it bursts onto idle
-      # cores. 8 requested rather than the chart's 16: only one node has 16
-      # unrequested cores, and only while CI is quiet (2026-12-04).
-      # Memory sets how many fit maps score at once: at 16Gi the process held
-      # ~8.5 GB and each map's population needs 2-3 GB, so only 2 of 9 maps ran
-      # at once on ~9 of 32 cores (2026-12-05, ~32 min per generation). 24Gi
-      # leaves room for about 5.
-      calibrateResources:
-        cpu: "8"
-        memory: 24Gi
       # Sized from 24 h of real builds (2026-12-01): peak working set 576 MiB,
       # CPU p90 2.6 cores with bursts to 6.3 (vvis, vrad). Memory request =
       # limit at ~3.5x the peak for Phase 3's larger maps; no CPU limit, so
@@ -111,8 +101,6 @@ spec:
     volumes:
       # ext4 RBD: the game breaks on 64-bit inode numbers.
       serverStorageClass: ssd-replicated-3x
-      corpus: mapgen-corpus
-      simCache: mapgen-sim-cache
     route:
       enabled: true
       # Internal only: the agents' VM reaches it through the internal gateway.
