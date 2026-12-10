@@ -782,6 +782,14 @@ spec:
       vmScrapes:
         kubelet:
           enabled: true
+        # Every hostNetwork pod repeats container_network_* for every host
+        # interface (each pod's lxc veth), so the response grows with
+        # hostNetwork pods x pods on the node. The kubelet has no switch to turn
+        # those families off, and the relabel drop below only applies after the
+        # size check. A drain pushed one node to 25MiB of the 32MiB default.
+        cadvisor:
+          spec:
+            max_scrape_size: 64MiB
         # Same container_* names as /metrics/cadvisor (double-counts unpinned
         # queries) and nothing reads it. metrics-server scrapes it directly.
         resources:
