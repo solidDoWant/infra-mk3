@@ -361,14 +361,19 @@ spec:
                 # Actual "root" access is limited to PERFMON capabilities.
                 runAsUser: 0
                 runAsNonRoot: false
+              env:
+                # 4K remuxes take ~1.6 GiB each; at the default cap of 5 a
+                # pod reached the 8Gi limit and was OOM-killed. KEDA adds pods
+                # for queued work, so a lower per-pod cap costs little.
+                MEDIA_TRANSCODE_LIMITER_STATIC_CAP: "3"
               resources:
                 claims:
                   - name: gpu
-                # Each transcode peaks around 0.8-1.5 GiB and a worker admits
-                # up to 5 at once (MEDIA_TRANSCODE_LIMITER_STATIC_CAP), so
-                # pods peak near 4 GiB under load. The limit stops a runaway
-                # worker from starving the (control-plane) node it runs on,
-                # as unbounded native-memory growth did before 0.0.42.
+                # Each transcode peaks around 1-1.8 GiB (4K remuxes at the
+                # top) and the worker admits up to 3 at once, so pods peak
+                # near 5.5 GiB. The limit stops a runaway worker from
+                # starving the (control-plane) node it runs on, as unbounded
+                # native-memory growth did before 0.0.42.
                 requests:
                   memory: 8Gi
                 limits:
