@@ -364,13 +364,15 @@ spec:
               resources:
                 claims:
                   - name: gpu
-                # Normal transcodes peak around 1-2 GiB. The limit stops a
-                # runaway worker from starving the (control-plane) node it
-                # runs on, as unbounded native-memory growth did before 0.0.42.
+                # Each transcode peaks around 0.8-1.5 GiB and a worker admits
+                # up to 5 at once (MEDIA_TRANSCODE_LIMITER_STATIC_CAP), so
+                # pods peak near 4 GiB under load. The limit stops a runaway
+                # worker from starving the (control-plane) node it runs on,
+                # as unbounded native-memory growth did before 0.0.42.
                 requests:
-                  memory: 4Gi
+                  memory: 8Gi
                 limits:
-                  memory: 4Gi
+                  memory: 8Gi
 
       defaultPodOptions:
         dnsConfig:
