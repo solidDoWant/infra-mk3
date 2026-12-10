@@ -3,8 +3,9 @@
 # ssd-replicated-3x, data in the erasure-coded ci-cache-ec pool (hr.yaml).
 # RBD images can't keep their metadata in an erasure-coded pool. Snapshots use
 # the ssd-replicated-3x-block class like any RBD volume. Keep the parameters in
-# step with the ssd-replicated-3x class in hr.yaml, except compression: it
-# would cost OSD CPU for a disposable cache.
+# step with the ssd-replicated-3x class in hr.yaml, except object-map (see
+# imageFeatures) and compression: it would cost OSD CPU for a disposable
+# cache.
 apiVersion: storage.k8s.io/v1
 kind: StorageClass
 metadata:
@@ -23,7 +24,18 @@ parameters:
   dataPool: ci-cache-ec
   mapOptions: abort_on_full,ms_mode=secure
   imageFormat: "2"
-  imageFeatures: layering,exclusive-lock,object-map,fast-diff,deep-flatten
+  # No object-map (and so no fast-diff). A build disk is mapped with the
+  # kernel RBD client, which reads each parent snapshot's object map once, at
+  # map time, and then skips the OSDs for objects that map calls absent. When
+  # ceph-csi snapshots a finished build disk it flattens that disk's parent,
+  # the golden snapshot other running builds are cloned from. Flatten copies
+  # the old data into the golden image, then the image it came from is
+  # deleted. A running build's stale map still sends those reads to the
+  # deleted image, and they come back as zeros with no I/O error: ext4
+  # checksum errors, missing files and SIGBUS in dockerd (2026-12-06,
+  # 2026-12-10). Without the map, every read asks the OSDs and finds the
+  # flattened data.
+  imageFeatures: layering,exclusive-lock,deep-flatten
   # 128 KiB RBD objects, not the default 4 MiB. Every build disk is a clone of
   # a golden-cache snapshot, and the first write into each object of a clone
   # copies the whole object up from the parent: with 4 MiB objects a 4 KiB
