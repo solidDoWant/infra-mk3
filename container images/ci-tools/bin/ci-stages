@@ -25,6 +25,13 @@
 # Writes $WS/ci/stages.json (each stage's name, result, times and failure
 # report, lib/stages-report.py), which the report task turns into check runs,
 # and exits non-zero after writing it when a stage failed.
+#
+# The whole script is one { } block: bash reads and parses it all before it
+# runs any of it. Bash otherwise reads a script as it runs, and when the
+# container's disk fails mid-run, a read of the rest returns nothing and bash
+# exits 0 without printing the stage logs or writing the result (seen with
+# EXT4 checksum errors on dockerd's disk, insurgency-mapgen, 2026-12-10).
+{
 set -euo pipefail
 event="${1:?usage: ci-stages pull_request|push}"
 case "$event" in pull_request | push) ;; *) echo "ci-stages: unknown event '$event'" >&2; exit 2 ;; esac
@@ -174,6 +181,33 @@ if [ -z "$stages" ]; then
 fi
 echo "stages: $stages"
 
+# From here on, an early exit (a helper that fails under set -e, say) still
+# prints every stage log not yet printed and writes the stages result, with
+# the stages that had not ended marked failed, then exits non-zero.
+printed=""
+# shellcheck disable=SC2329 # the EXIT trap
+on_early_exit() {
+	local status=$? stage
+	set +e
+	echo "ci-stages: stopped early (exit $status); printing the stage logs and writing the stages result" >&2
+	kill "$sampler" 2>/dev/null
+	for stage in $stages; do
+		case " $printed " in *" $stage "*) continue ;; esac
+		if [ ! -f "$out/$stage.exit" ]; then
+			echo "ci-stages: stopped (exit $status) before stage $stage ended; see the step log" >>"$out/$stage.log"
+			[ -f "$out/$stage.start" ] || date +%s >"$out/$stage.start"
+			date +%s >"$out/$stage.end"
+			echo 1 >"$out/$stage.exit"
+		fi
+		echo "==================== stage $stage: exit $(cat "$out/$stage.exit") ===================="
+		cat "$out/$stage.log"
+	done
+	# shellcheck disable=SC2086 # a list of stage names
+	python3 -I "$lib/stages-report.py" "$out" "$ci/stages.json" $stages
+	exit $((status == 0 ? 1 : status))
+}
+trap on_early_exit EXIT
+
 # The caches live on dockerd's volume, which the cache promoter keeps after a
 # successful master push run.
 docker volume create gomod >/dev/null
@@ -189,6 +223,14 @@ done < <(jq -r '.env | to_entries[] | [.key, .value] | @tsv' <<<"$config")
 
 start_stage() {
 	local stage="$1" cmd="$2"
+	if [ -z "$cmd" ]; then
+		# A failed jq read of ci.yaml gives an empty command, which would pass.
+		echo "ci-stages: no command for stage $stage: reading ci.yaml failed (see the step log above)" >"$out/$stage.log"
+		date +%s >"$out/$stage.start"
+		date +%s >"$out/$stage.end"
+		echo 1 >"$out/$stage.exit"
+		return 0
+	fi
 	local mounts=(-v "$WS:$WS")
 	if [ "$(field "$stage" '.stages[$s]["own-tree"] // false')" = true ]; then
 		# It rewrites files while the other stages build them: its own copy of
@@ -233,6 +275,9 @@ start_stage() {
 				} >"$CI_STATS"
 				exit "$status"
 			' >"$out/$stage.log" 2>&1 || status=$?
+		if [ "$status" -gt 128 ]; then
+			echo "ci-stages: docker run ended with status $status (signal $((status - 128))): the stage, its container or the docker client was killed or crashed" >>"$out/$stage.log"
+		fi
 		date +%s >"$out/$stage.end"
 		echo "$status" >"$out/$stage.exit"
 	) &
@@ -302,6 +347,7 @@ while [ -n "$remaining" ] || [ -n "$last" ]; do
 		if [ "$(cat "$out/$stage.exit")" = 0 ]; then
 			echo "==================== stage $stage: passed in ${took}s ===================="
 			cat "$out/$stage.log"
+			printed="$printed $stage"
 		else
 			echo "stage $stage: FAILED after ${took}s (log below, after the other stages)"
 			failed="$failed $stage"
@@ -316,6 +362,7 @@ for stage in $failed; do
 	took=$(($(cat "$out/$stage.end") - $(cat "$out/$stage.start")))
 	echo "==================== stage $stage: FAILED after ${took}s ===================="
 	cat "$out/$stage.log"
+	printed="$printed $stage"
 done
 
 # Leave nothing but caches on the volume the promoter may keep (a kind
@@ -344,15 +391,18 @@ if [ "$event" = push ]; then
 	echo "$status" >"$out/cleanup.exit"
 	echo "==================== cleanup (exit $status) ===================="
 	cat "$out/cleanup.log"
-	stages="$stages cleanup"
+	stages="$stages cleanup" printed="$printed cleanup"
 	if [ "$status" != 0 ]; then failed="$failed cleanup"; fi
 fi
 
 # shellcheck disable=SC2086 # a list of stage names
 python3 -I "$lib/stages-report.py" "$out" "$ci/stages.json" $stages
+trap - EXIT
 echo "VM peak memory used: $(($(cat "$peak_file") / 1024)) MiB (page cache excluded)"
 echo "all stages done after $(elapsed)s"
 if [ -n "$failed" ]; then
 	echo "failed stages:$failed" >&2
 	exit 1
 fi
+exit 0
+}
