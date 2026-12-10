@@ -95,6 +95,13 @@ ci_tools ci-stages "$event" || status=$?
 result="$WS/ci/stages.json"
 if [ ! -s "$result" ]; then
 	echo "tekton-step: ci-stages left no stages result (exit $status)" >&2
+	# ci-stages runs on the run's dockerd: a broken dockerd disk can stop it
+	# before it prints the stage logs. Print the ones it left.
+	for log in "$WS"/ci/out/*.log; do
+		[ -f "$log" ] || continue
+		echo "==================== $(basename "$log" .log): log left by ci-stages ===================="
+		cat "$log"
+	done
 	exit "$((status == 0 ? 1 : status))"
 fi
 if [ -n "${DOCKER_TASK_OUTPUT:-}" ]; then cp "$result" "$DOCKER_TASK_OUTPUT"; fi
