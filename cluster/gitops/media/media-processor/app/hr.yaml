@@ -7,8 +7,8 @@ spec:
   interval: 1h
   url: oci://ghcr.io/soliddowant/charts/media-processor
   ref:
-    tag: 0.0.41
-    digest: sha256:6093972d691a1107ec10def35b688832e6d5b8ffdaa0f4d2afd5fd15f114d95a
+    tag: 0.0.42
+    digest: sha256:80d354138171504b57bde954465ebc2a59f2dd86a4a4b7b93bdf2ce0f1985609
 ---
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
@@ -160,7 +160,7 @@ spec:
             watcher:
               image:
                 repository: ghcr.io/soliddowant/media-processor/watcher
-                tag: 0.0.41@sha256:ee4711c236e25e31cee755a90a80a30ed5a433184aaa09be9eb643fcab87775a
+                tag: 0.0.42@sha256:6bdee28411d8e526791c355ac0a0ccebad65c232693742455b895eefc863c26e
           serviceAccount:
             identifier: media-processor
           pod:
@@ -269,7 +269,7 @@ spec:
             main:
               image:
                 repository: ghcr.io/soliddowant/media-processor/worker
-                tag: 0.0.41@sha256:b0eaabab6057310df99396ed695c5ee3655e0f64191a31572dba1a0a18e4944c
+                tag: 0.0.42@sha256:a69150e46e586cc781809b7924a2fccfb58466152d72616fc4f2ce729d901f7c
 
         transcode:
           type: scaledjob
@@ -351,7 +351,7 @@ spec:
             main:
               image:
                 repository: ghcr.io/soliddowant/media-processor/worker
-                tag: 0.0.41@sha256:b0eaabab6057310df99396ed695c5ee3655e0f64191a31572dba1a0a18e4944c
+                tag: 0.0.42@sha256:a69150e46e586cc781809b7924a2fccfb58466152d72616fc4f2ce729d901f7c
               securityContext:
                 capabilities:
                   add:
@@ -364,6 +364,13 @@ spec:
               resources:
                 claims:
                   - name: gpu
+                # Normal transcodes peak around 1-2 GiB. The limit stops a
+                # runaway worker from starving the (control-plane) node it
+                # runs on, as unbounded native-memory growth did before 0.0.42.
+                requests:
+                  memory: 4Gi
+                limits:
+                  memory: 4Gi
 
       defaultPodOptions:
         dnsConfig:
