@@ -1,11 +1,11 @@
 # age, from the GitHub release. The release has no checksums file; each
 # archive is checked against its Sigsum proof, as upstream's SIGSUM.md describes.
-FROM mirror.gcr.io/library/golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS age
+FROM mirror.gcr.io/library/golang:1.27.5-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 AS age
 ARG TARGETARCH
 # renovate: datasource=github-releases depName=FiloSottile/age
 ARG AGE_VERSION=v1.4.0
 # renovate: datasource=go depName=sigsum.org/sigsum-go
-ARG SIGSUM_VERSION=v0.13.1
+ARG SIGSUM_VERSION=v0.14.1
 RUN go install "sigsum.org/sigsum-go/cmd/sigsum-verify@${SIGSUM_VERSION}" && \
     mkdir -p /tmp/age /out && cd /tmp/age && \
     printf '%s\n' \
