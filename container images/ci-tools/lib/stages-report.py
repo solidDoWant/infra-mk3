@@ -17,6 +17,14 @@ shows), is measured as it is encoded there, and fits in RESULT_LIMIT, which
 leaves room for Tekton's entries; the failure reports are cut to share what
 is left.
 
+A stage that wrote a stage-table line to its STAGE_TABLE_FILE
+(`<stage>.table`: `::: stage-table: <name> wall <s> s, cpu <s> s, peak <MiB>
+MiB`) gets its last one in the result, as "table": "<wall> <cpu> <peak>", or
+"<name> <wall> <cpu> <peak>" when the line names another stage (a passed
+stage then leaves out its "seconds"). The report
+task prints the line again. When the result can't hold every one beside the
+failure reports, the last stages' are left out first.
+
     stages-report.py OUT_DIR SUMMARY_JSON STAGE...
 """
 
@@ -35,8 +43,13 @@ PYTEST_MARKER = re.compile(r"^(FAILED|ERROR) \S|^=+ .*\b\d+ (failed|errors?)\b.*
 # failure's test name matters more than a stage's time-limit note.
 UNMARKED_SHARE = 48
 MARKED_SHARE = 160
+TABLE_UNMARKED_SHARE = 72
 TAIL_LINES = 20
 CUT = "\n[...]\n"
+# ::: stage-table: <name> wall <s> s, cpu <s> s, peak <MiB> MiB (a value the
+# stage could not read is "-").
+TABLE_LINE = re.compile(r"^::: stage-table: (\S+) wall (\S+) s, cpu (\S+) s, peak (\S+) MiB\s*$")
+TABLE_VALUE = re.compile(r"^(-|\d+(\.\d+)?)$")
 
 
 def read(path, default=""):
@@ -100,6 +113,27 @@ def names_failures(report):
     return bool(sep) and any("stopped after its limit" not in line for line in markers.splitlines())
 
 
+def table_entry(out, name):
+    """The stage's last stage-table line, compacted, or None."""
+    entry = None
+    for line in read(out / f"{name}.table").splitlines():
+        match = TABLE_LINE.match(line.strip())
+        if not match or not all(TABLE_VALUE.match(v) for v in match.groups()[1:]) or len(match.group(1)) > 64:
+            continue
+        label, values = match.group(1), list(match.groups()[1:])
+        entry = " ".join(values if label == name else [label, *values])
+    return entry
+
+
+def table_line(name, entry):
+    """The stage-table line of a result's "table" entry."""
+    parts = entry.split()
+    if len(parts) == 3:
+        parts.insert(0, name)
+    label, wall, cpu, peak = parts
+    return f"::: stage-table: {label} wall {wall} s, cpu {cpu} s, peak {peak} MiB"
+
+
 def stage_summary(out, name):
     exit_code = read(out / f"{name}.exit")
     start = read(out / f"{name}.start", "0")
@@ -114,6 +148,9 @@ def stage_summary(out, name):
         "memory_peak_bytes": int(stats.get("memory_peak", 0)),
         "cpu_seconds": round(int(stats.get("usage_usec", 0)) / 1e6, 1),
     }
+    entry = table_entry(out, name)
+    if entry is not None:
+        summary["table"] = entry
     if summary["result"] == "failed":
         summary["report"] = failure_report(read(out / f"{name}.log"))
     elif summary["result"] == "skipped":
@@ -126,11 +163,18 @@ def fit(summaries, limit=RESULT_LIMIT):
     """Cuts the failure reports so that the JSON of summaries fits in limit
     bytes. Every failed stage gets an equal share of the space left."""
     failed = [s for s in summaries if "report" in s]
-    if not failed:
-        return summaries
     reports = {s["name"]: s["report"] for s in failed}
     for s in failed:
         s["report"] = ""
+    # The stage-table entries come after a share for each failure report
+    # (a smaller one for a stage stopped at a time limit: room for the line
+    # that says so).
+    reserved = sum(MARKED_SHARE if names_failures(r) else TABLE_UNMARKED_SHARE for r in reports.values())
+    tabled = [s for s in summaries if "table" in s]
+    while tabled and wrapped_length(encode(summaries)) > limit - reserved:
+        del tabled.pop()["table"]
+    if not failed:
+        return summaries
     left = limit - wrapped_length(encode(summaries))
     # Stages whose logs name their failures get the space; the others (a
     # stage stopped at its time limit, say) keep a short tail.
@@ -177,13 +221,15 @@ TABLE_ONLY = ("memory_peak_bytes", "cpu_seconds")
 # A passed stage carries only its name, result and duration (one integer):
 # with 15 stages its start and end times filled the result, so a failed
 # stage's report was cut to nothing. Projects read the duration from the
-# check run title (`<name> passed in <N>s`) to watch stage times.
-PASSED_KEYS = ("name", "result", "seconds", "note")
+# check run title (`<name> passed in <N>s`) to watch stage times. A passed
+# stage with a stage-table entry carries no duration: ci-report takes the
+# entry's wall time instead.
+PASSED_KEYS = ("name", "result", "seconds", "note", "table")
 
 
 def encode(summaries):
     result = [
-        {key: value for key, value in s.items() if key not in TABLE_ONLY and (s["result"] == "failed" or key in PASSED_KEYS and not (key == "seconds" and s["result"] == "skipped"))}
+        {key: value for key, value in s.items() if key not in TABLE_ONLY and (s["result"] == "failed" or key in PASSED_KEYS and not (key == "seconds" and (s["result"] == "skipped" or "table" in s)))}
         for s in summaries
     ]
     return json.dumps(result, separators=(",", ":"))
@@ -206,6 +252,9 @@ def main(argv):
     summaries = fit([stage_summary(out, name) for name in argv[3:]])
     pathlib.Path(argv[2]).write_text(encode(summaries))
     print(table(summaries))
+    for s in summaries:
+        if "table" in s:
+            print(table_line(s["name"], s["table"]))
     return 0
 
 

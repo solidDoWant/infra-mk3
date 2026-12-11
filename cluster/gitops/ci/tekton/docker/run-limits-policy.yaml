@@ -1,0 +1,68 @@
+---
+# Writes the run's time limits into each docker Task build pod (task.yaml) of
+# a PipelineRun, as the ci.home.arpa/run-limits annotation, which the step
+# reads into CI_RUN_LIMITS:
+#
+#   {"taskRun": {"start": ..., "timeout": ...},
+#    "pipelineRun": {"start": ..., "timeouts": {"pipeline": ..., ...}}}
+#
+# Tekton deletes the pod of a TaskRun that runs out of time, and with it the
+# step's result and every log, and then skips the report task; after the
+# PipelineRun's own limit it starts no finally task. ci-tools' ci-stages
+# therefore stops the stages shortly before either limit (lib/run-deadline.py)
+# and ends like a run with failed stages, so the report task still runs. The
+# pod can't see its TaskRun (no API access), and neither limit is in the pod.
+#
+# The TaskRun's start time may not be stored yet when its pod is created; its
+# creation time, a moment earlier, stands in for it. Without this policy (or
+# with Kyverno down) the annotation is missing and the stages run until
+# Tekton's limit, as before.
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: ci-run-limits
+spec:
+  failurePolicy: Ignore
+  background: false
+  rules:
+    - name: annotate
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              operations:
+                - CREATE
+              # Kyverno loads the context before it checks preconditions:
+              # without both labels the API calls below would list every
+              # run in the namespace.
+              selector:
+                matchLabels:
+                  ci.home.arpa/docker-task: "true"
+                matchExpressions:
+                  - key: tekton.dev/taskRun
+                    operator: Exists
+                  - key: tekton.dev/pipelineRun
+                    operator: Exists
+              namespaceSelector:
+                matchLabels:
+                  ci.home.arpa/project: "true"
+      context:
+        - name: taskRun
+          apiCall:
+            method: GET
+            urlPath: /apis/tekton.dev/v1/namespaces/{{ request.namespace }}/taskruns/{{ request.object.metadata.labels."tekton.dev/taskRun" }}
+            jmesPath: "{start: status.startTime || metadata.creationTimestamp, timeout: spec.timeout || ''}"
+        - name: pipelineRun
+          apiCall:
+            method: GET
+            urlPath: /apis/tekton.dev/v1/namespaces/{{ request.namespace }}/pipelineruns/{{ request.object.metadata.labels."tekton.dev/pipelineRun" }}
+            jmesPath: "{start: status.startTime || metadata.creationTimestamp, timeouts: spec.timeouts || `{}`}"
+        - name: limits
+          variable:
+            jmesPath: "to_string({taskRun: taskRun, pipelineRun: pipelineRun})"
+      mutate:
+        patchStrategicMerge:
+          metadata:
+            annotations:
+              ci.home.arpa/run-limits: "{{ limits }}"

@@ -64,6 +64,15 @@ the last matching pattern wins, and `!` un-ignores). A push runs every stage wit
 runs only the release. A pull request with the label `ci:full` (in
 CI_PR_LABELS, comma-separated) runs every stage, whatever it changed. Globs: `*` stays inside one path segment, `**` spans
 any number of segments.
+
+Each stage gets STAGE_TABLE_FILE, a file of its own. A stage that appends
+`::: stage-table: <name> wall <s> s, cpu <s> s, peak <MiB> MiB` to it (a value
+it can't read is `-`) gets its last such line in the stages result: the report
+task prints it and puts it in the stage's check run (`stage: <name>`), whose
+title then takes the line's wall time. Shortly before the run's time limit
+(the TaskRun's, or the PipelineRun's less time for the report), the stages
+still running are stopped and fail with `stopped after its limit`, so the
+stages that finished are still reported.
 """
 import json
 import os
