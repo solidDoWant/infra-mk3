@@ -17,6 +17,11 @@
 #   REGISTRYGATE_HOSTS  registries the CI cluster's registrygate intercepts
 #   CI_PR_LABELS    a pull request's labels, comma-separated, for the
 #                   test-guard stage (ci.yaml `test-guard: true`)
+#   CI_RUN_LIMITS   the TaskRun's and PipelineRun's start times and time
+#                   limits (lib/run-deadline.py): the stages still running
+#                   shortly before a limit are stopped, so the run still
+#                   writes its result and the report task runs. Unset: no
+#                   stop.
 # and $WS/ci/pod/, files the step copied from the pod (dockerd can't see the
 # step's own mounts): system-ca.crt, trust/ca.crt and ssl-cert-file (the
 # githubgate interceptor's CAs, when the pod is intercepted),
@@ -25,6 +30,12 @@
 # Writes $WS/ci/stages.json (each stage's name, result, times and failure
 # report, lib/stages-report.py), which the report task turns into check runs,
 # and exits non-zero after writing it when a stage failed.
+#
+# Each stage gets STAGE_TABLE_FILE, a file of its own in the workspace
+# ($WS/ci/out/<stage>.table). A stage that appends a line
+#   ::: stage-table: <name> wall <s> s, cpu <s> s, peak <MiB> MiB
+# to it gets the last such line in the result, and the report task prints it
+# and puts it in the stage's check run.
 #
 # The whole script is one { } block: bash reads and parses it all before it
 # runs any of it. Bash otherwise reads a script as it runs, and when the
@@ -181,6 +192,16 @@ if [ -z "$stages" ]; then
 fi
 echo "stages: $stages"
 
+# The run's time limits (CI_RUN_LIMITS): Tekton deletes the pod of a TaskRun
+# that runs out of time, and with it the result and every log, and skips the
+# report task. So the stages still running shortly before a limit are
+# stopped, and the run ends like one with failed stages.
+stop_at=$(python3 -I "$lib/run-deadline.py" || true)
+stopped="" forced=""
+if [ -n "$stop_at" ]; then
+	echo "ci-stages: the stages still running at $(date -u -d "@$stop_at" +%H:%M:%SZ) are stopped, before the run's time limit"
+fi
+
 # From here on, an early exit (a helper that fails under set -e, say) still
 # prints every stage log not yet printed and writes the stages result, with
 # the stages that had not ended marked failed, then exits non-zero.
@@ -244,6 +265,7 @@ start_stage() {
 	if [ "$(field "${stage%-with}" '.stages[$s].kind // false')" = true ] && [ -x /run/ci-kind/bin/ci-kind-config ]; then
 		mounts+=(-v /run/ci-kind:/run/ci-kind:ro -v /opt/ci-kind:/opt/ci-kind:ro)
 	fi
+	rm -f "$out/$stage.stopped" "$out/$stage.table"
 	date +%s >"$out/$stage.start"
 	(
 		status=0
@@ -258,6 +280,7 @@ start_stage() {
 			-e CI_REPO="$CI_REPO" -e CI_EVENT="$event" -e CI_PR_LABELS="${CI_PR_LABELS:-}" \
 			-e CI_WITH_EXIT_FILE="${CI_WITH_EXIT_FILE:-}" -e CI_WITH_LOG="${CI_WITH_LOG:-}" \
 			"${env_args[@]}" "${kvm_args[@]}" -e STAGE_COMMAND="$cmd" -e CI_TOOLS_DIR="$ci/tools" \
+			-e STAGE_TABLE_FILE="$out/$stage.table" \
 			"$image" bash -c '
 				source /etc/devshell.sh
 				source "$CI_TOOLS_DIR/stage-env.sh"
@@ -275,7 +298,9 @@ start_stage() {
 				} >"$CI_STATS"
 				exit "$status"
 			' >"$out/$stage.log" 2>&1 || status=$?
-		if [ "$status" -gt 128 ]; then
+		if [ "$status" != 0 ] && [ -f "$out/$stage.stopped" ]; then
+			echo "ci-stages: stopped after its limit: the run's time limit" >>"$out/$stage.log"
+		elif [ "$status" -gt 128 ]; then
 			echo "ci-stages: docker run ended with status $status (signal $((status - 128))): the stage, its container or the docker client was killed or crashed" >>"$out/$stage.log"
 		fi
 		date +%s >"$out/$stage.end"
@@ -328,6 +353,28 @@ for stage in $first $rest; do
 done
 echo "started after $(elapsed)s: $(echo "$first" "$rest" | xargs)"
 
+# Stops every stage container (the `with` jobs too) shortly before the run's
+# time limit. The stopped stages fail with a line saying so, and the `last`
+# stages that have not started fail without running.
+stop_stages() {
+	local stage ids
+	stopped=$(date -u +%H:%M:%SZ)
+	echo "ci-stages: the run's time limit is near; stopping the stages still running:${remaining:+ $remaining}" >&2
+	for stage in $remaining; do echo "$stopped" >"$out/$stage.stopped"; done
+	for stage in $last; do
+		echo "ci-stages: stopped after its limit: the run's time limit (not started)" >"$out/$stage.log"
+		date +%s | tee "$out/$stage.start" >"$out/$stage.end"
+		echo 1 >"$out/$stage.exit"
+		failed="$failed $stage"
+	done
+	last=""
+	ids=$(docker ps -q --filter name='^stage-' || true)
+	if [ -n "$ids" ]; then
+		# shellcheck disable=SC2086 # a list of IDs
+		docker stop -t 5 $ids >/dev/null 2>&1 || true
+	fi
+}
+
 # Prints each passed stage's log as one block as soon as it ends, and the
 # failed ones last, so the failure is at the end of the step log. The `last`
 # stages start once the others have ended.
@@ -354,10 +401,22 @@ while [ -n "$remaining" ] || [ -n "$last" ]; do
 		fi
 	done
 	remaining=$(echo "$next" | xargs)
+	if [ -n "$stop_at" ] && [ -z "$stopped" ] && [ "$(date +%s)" -ge "$stop_at" ]; then
+		stop_stages
+	elif [ -n "$stopped" ] && [ -n "$remaining" ] && [ "$(date +%s)" -ge $((stop_at + 45)) ]; then
+		# A docker client that doesn't return: the step has to end now.
+		forced=1
+		for stage in $remaining; do
+			echo "ci-stages: stopped after its limit: the run's time limit (the container did not stop)" >>"$out/$stage.log"
+			date +%s >"$out/$stage.end"
+			echo 1 >"$out/$stage.exit"
+		done
+	fi
 	if [ -n "$remaining" ]; then sleep 2; fi
 done
 kill "$sampler" 2>/dev/null || true
-wait
+# Not for a docker client that didn't return after the stop.
+[ -n "$forced" ] || wait
 for stage in $failed; do
 	took=$(($(cat "$out/$stage.end") - $(cat "$out/$stage.start")))
 	echo "==================== stage $stage: FAILED after ${took}s ===================="
@@ -376,7 +435,9 @@ if [ -n "$leftover" ]; then
 	docker rm -f $leftover >/dev/null 2>&1 || true
 fi
 
-if [ "$event" = push ]; then
+# A run stopped at its time limit fails anyway, so its cache is not kept:
+# no cleanup, which would only take time the step no longer has.
+if [ "$event" = push ] && [ -z "$stopped" ]; then
 	date +%s >"$out/cleanup.start"
 	status=0
 	keep_cmd=$(jq -r '.cleanup["keep-images"] // empty' <<<"$config")

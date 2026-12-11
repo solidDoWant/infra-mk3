@@ -10,6 +10,10 @@ it runs no code from the repository.
 
 A check run GitHub refuses is reported, not fatal: only a failed stage fails
 the run. CI_GITHUB_API_URL replaces the GitHub endpoint (tests).
+
+A stage with a "table" entry (its last `::: stage-table:` line, compacted by
+stages-report.py) gets the line printed after its title and in its check
+run's summary, which outlives the run's pods.
 """
 import datetime
 import json
@@ -23,6 +27,18 @@ API = os.environ.get("CI_GITHUB_API_URL", "https://api.github.com")
 
 def iso(seconds):
     return datetime.datetime.fromtimestamp(seconds, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def table_line(stage):
+    """The stage's `::: stage-table:` line from its "table" entry
+    ("<wall> <cpu> <peak>", or "<name> <wall> <cpu> <peak>"), or None."""
+    parts = str(stage.get("table", "")).split()
+    if len(parts) == 3:
+        parts.insert(0, stage["name"])
+    if len(parts) != 4:
+        return None
+    label, wall, cpu, peak = parts
+    return f"::: stage-table: {label} wall {wall} s, cpu {cpu} s, peak {peak} MiB"
 
 
 def main():
@@ -39,16 +55,23 @@ def main():
         if not passed and not skipped:
             failed.append(stage["name"])
         # A skipped stage carries no time (stages-report.py keeps the result small).
-        took = f" in {stage['seconds']}s" if "seconds" in stage else ""
+        # A passed stage with a stage-table entry carries its wall time there.
+        wall = str(stage.get("table", "")).split()[-3:-2]
+        took = f" in {stage['seconds']}s" if "seconds" in stage else f" in {wall[0]}s" if wall and wall[0].isdigit() else ""
         title = f"{stage['name']} {stage['result']}{took}"
         print(title)
+        summary = title
+        line = table_line(stage)
+        if line:
+            print(line)
+            summary = f"{title}\n\n`{line}`"
         body = {
             "name": "stage: " + stage["name"],
             "head_sha": revision,
             "status": "completed",
             "conclusion": "success" if passed else "skipped" if skipped else "failure",
             "details_url": os.environ.get("DETAILS_URL", ""),
-            "output": {"title": title, "summary": title, "text": stage.get("report", stage.get("note", ""))},
+            "output": {"title": title, "summary": summary, "text": stage.get("report", stage.get("note", ""))},
         }
         if "started" in stage and "ended" in stage:
             body["started_at"] = iso(stage["started"])

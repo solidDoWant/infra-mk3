@@ -147,6 +147,72 @@ class StagesReportTest(unittest.TestCase):
         self.assertIn("FAILED tests/sim/test_resim.py::test_case_number_0_re_simulates", summaries[-1]["report"])
         self.assertEqual(json.loads(raw)[0], {"name": "lint", "result": "passed", "seconds": 60})
 
+    def test_a_stage_keeps_its_last_stage_table_line(self):
+        self.stage("unit", 0)
+        (self.out / "unit.table").write_text(
+            "::: stage-table: unit wall 10 s, cpu 5 s, peak 100 MiB\n"
+            "not a table line\n"
+            "::: stage-table: unit wall 58 s, cpu 40 s, peak 512 MiB\n")
+        self.stage("sim", 0)
+        (self.out / "sim.table").write_text("::: stage-table: sim-setup wall 12 s, cpu - s, peak 900 MiB\n")
+        self.stage("docs", 0)
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            _, summaries = self.run_report("unit", "sim", "docs")
+        self.assertEqual(summaries, [
+            {"name": "unit", "result": "passed", "table": "58 40 512"},
+            {"name": "sim", "result": "passed", "table": "sim-setup 12 - 900"},
+            {"name": "docs", "result": "passed", "seconds": 60},
+        ])
+        self.assertIn("::: stage-table: unit wall 58 s, cpu 40 s, peak 512 MiB\n", printed.getvalue())
+        self.assertIn("::: stage-table: sim-setup wall 12 s, cpu - s, peak 900 MiB\n", printed.getvalue())
+
+    def test_a_malformed_stage_table_line_is_left_out(self):
+        self.stage("unit", 0)
+        (self.out / "unit.table").write_text('::: stage-table: unit wall 5"; s, cpu 1 s, peak 2 MiB\n')
+        _, summaries = self.run_report("unit")
+        self.assertNotIn("table", summaries[0])
+
+    def test_finished_stages_keep_their_lines_in_a_run_stopped_at_its_time_limit(self):
+        # insurgency-mapgen's master stages: the ones that finished passed and
+        # wrote their line; ci-stages stopped the rest before the time limit.
+        names = ["lint", "unit", "sim", "sim-2", "sim-3", "sim-4", "sim-pipeline", "sim-slow", "sim-slow-2",
+                 "solve", "scripts", "trace-package", "docs", "scoreboard", "chart"]
+        stopped = ("sim-slow", "sim-slow-2", "solve")
+        noise = "\n".join(f"tests/sim/test_{i}.py ........" for i in range(300))
+        for n, name in enumerate(names):
+            if name in stopped:
+                self.stage(name, 143, noise + "\nci-stages: stopped after its limit: the run's time limit",
+                           end=5160)
+            else:
+                self.stage(name, 0, end=100 + 1000 + n)
+                (self.out / f"{name}.table").write_text(
+                    f"::: stage-table: {name} wall {1000 + n} s, cpu {3000 + n} s, peak {12000 + n} MiB\n")
+        raw, summaries = self.run_report(*names)
+        self.assertLessEqual(len(self.termination_message(raw)), TERMINATION_BUDGET)
+        by_name = {s["name"]: s for s in summaries}
+        for n, name in enumerate(names):
+            if name in stopped:
+                self.assertEqual(by_name[name]["result"], "failed")
+                self.assertIn("stopped after its limit", by_name[name]["report"])
+            else:
+                self.assertEqual(by_name[name]["table"], f"{1000 + n} {3000 + n} {12000 + n}")
+
+    def test_stage_table_entries_give_way_to_failure_reports(self):
+        names = [f"stage-with-a-long-name-{n}" for n in range(16)]
+        for name in names:
+            self.stage(name, 0)
+            (self.out / f"{name}.table").write_text(f"::: stage-table: {name} wall 1234 s, cpu 12345 s, peak 12345 MiB\n")
+        failed = "".join(f"FAILED tests/sim/test_resim.py::test_case_number_{n}_re_simulates - assert\n" for n in range(8))
+        self.stage("sim", 1, log="=== short test summary info ===\n" + failed + "=== 8 failed, 970 passed in 1071.35s ===\n")
+        raw, summaries = self.run_report(*names, "sim")
+        self.assertLessEqual(len(self.termination_message(raw)), TERMINATION_BUDGET)
+        self.assertLessEqual(len(json.dumps(raw)) - 2, stages_report.RESULT_LIMIT)
+        self.assertIn("FAILED tests/sim/test_resim.py::test_case_number_0_re_simulates", summaries[-1]["report"])
+        # The first stages keep theirs; the last ones' are left out.
+        self.assertIn("table", summaries[0])
+        self.assertNotIn("table", summaries[-2])
+        self.assertEqual(summaries[-2]["seconds"], 60)
+
     def test_a_stage_that_exited_non_zero_failed_with_its_failure_lines_and_tail(self):
         log = "ok  a\n--- FAIL: TestPush (0.1s)\n    Error Trace: push_test.go:12\n" + "".join(f"line {n}\n" for n in range(40))
         self.stage("unit", 2, log=log)

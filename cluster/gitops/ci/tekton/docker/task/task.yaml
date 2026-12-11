@@ -229,6 +229,15 @@ spec:
         # substitute a second time.
         - name: DOCKER_TASK_OUTPUT
           value: $(results.output.path)
+        # The TaskRun's and PipelineRun's start times and time limits, as
+        # JSON (../run-limits-policy.yaml), empty without them. ci-tools'
+        # ci-stages stops its stages shortly before a limit, so the run still
+        # reports them: Tekton deletes the pod of a TaskRun that runs out of
+        # time, with its results and logs.
+        - name: CI_RUN_LIMITS
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.annotations['ci.home.arpa/run-limits']
       volumeMounts:
         - name: registrygate-helper
           mountPath: /opt/registrygate

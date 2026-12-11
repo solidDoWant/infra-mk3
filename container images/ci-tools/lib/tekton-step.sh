@@ -14,6 +14,8 @@
 #   CI_REPO         owner/name
 #   CI_CPUS         the dind sidecar's CPU request, default 8
 #   CI_PR_LABELS    pull_request: the labels, for the test guard
+#   CI_RUN_LIMITS   the run's time limits, passed on to ci-stages (the
+#                   docker Task's step reads them from its pod's annotation)
 #   RELEASE_REF     release: refs/tags/v<version>
 #   WS              the workspace, default /workspace/source
 #   CI_RELEASE_DRY_RUN  passed on (tests)
@@ -82,6 +84,7 @@ ci_tools() {
 		-e WS="$WS" -e CI_REPO="$CI_REPO" -e CI_HOST="$(hostname)" -e CI_CPUS="${CI_CPUS:-8}" \
 		-e DOCKER_HOST="${DOCKER_HOST:-tcp://127.0.0.1:2375}" -e REGISTRYGATE_HOSTS="${REGISTRYGATE_HOSTS:-}" \
 		-e CI_PR_LABELS="${CI_PR_LABELS:-}" -e CI_RELEASE_DRY_RUN="${CI_RELEASE_DRY_RUN:-}" \
+		-e CI_RUN_LIMITS="${CI_RUN_LIMITS:-}" \
 		"$CI_TOOLS_IMAGE" "$@"
 }
 

@@ -82,6 +82,21 @@ class CiReportTest(unittest.TestCase):
         self.assertNotIn("started_at", skipped)
         self.assertEqual(passed["conclusion"], "success")
 
+    def test_stage_table_lines_are_printed_and_kept_in_the_check_runs(self):
+        result = self.run_report([
+            {"name": "unit", "result": "passed", "seconds": 59, "table": "58 40 512"},
+            {"name": "sim", "result": "failed", "seconds": 600, "table": "sim-setup 12 - 900",
+             "report": "ci-stages: stage sim stopped after its limit"},
+            {"name": "docs", "result": "passed", "seconds": 3},
+        ])
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("::: stage-table: unit wall 58 s, cpu 40 s, peak 512 MiB\n", result.stdout)
+        self.assertIn("::: stage-table: sim-setup wall 12 s, cpu - s, peak 900 MiB\n", result.stdout)
+        unit, sim, docs = (json.loads(r[2]) for r in FakeGitHub.requests)
+        self.assertIn("::: stage-table: unit wall 58 s, cpu 40 s, peak 512 MiB", unit["output"]["summary"])
+        self.assertIn("::: stage-table: sim-setup wall 12 s", sim["output"]["summary"])
+        self.assertEqual(docs["output"]["summary"], "docs passed in 3s")
+
     def test_a_refused_check_run_logs_the_response_body(self):
         FakeGitHub.status = 400
         result = self.run_report()
