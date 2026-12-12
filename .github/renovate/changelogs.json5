@@ -344,6 +344,18 @@
       changelogUrl: "https://github.com/moby/moby/releases",
     },
     {
+      description: "docker-library/golang has no releases; golang/go has only goX.Y.Z tags, no releases",
+      // safety.json5 rewrites mirror.gcr.io/ to docker.io/ before this rule runs
+      matchPackageNames: ["docker.io/library/golang"],
+      changelogUrl: "https://go.dev/doc/devel/release",
+    },
+    {
+      description: "Self-hosted GitLab with no releases; notes are in the NEWS file",
+      matchDatasources: ["go"],
+      matchPackageNames: ["sigsum.org/sigsum-go"],
+      changelogUrl: "https://git.glasklar.is/sigsum/core/sigsum-go/-/blob/main/NEWS",
+    },
+    {
       matchPackageNames: ["public.ecr.aws/docker/library/python"],
       changelogUrl: "https://docs.python.org/3/whatsnew/changelog.html",
     },
