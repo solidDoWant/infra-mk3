@@ -89,8 +89,9 @@ data "coder_parameter" "github_workflows" {
   name         = "github_workflows"
   display_name = "GitHub workflow changes"
   description  = <<-EOT
-    With Full access, also let the workspace change files under
-    .github/workflows (GitHub's "workflows" permission).
+    With Contribute or Full access, also let the workspace change files
+    under .github/workflows (GitHub's "workflows" permission). With
+    Contribute, only on branches it may push.
   EOT
   default      = "false"
   type         = "bool"
@@ -177,7 +178,7 @@ locals {
       repositories = local.github_repositories
       permissions = merge(
         local.github_presets[local.github_access].permissions,
-        local.github_access == "full" && data.coder_parameter.github_workflows.value ? { workflows = "write" } : {},
+        contains(["contribute", "full"], local.github_access) && data.coder_parameter.github_workflows.value ? { workflows = "write" } : {},
       )
       proxy = merge(
         { enabled = true },
