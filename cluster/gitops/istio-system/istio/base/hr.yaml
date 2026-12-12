@@ -1,15 +1,4 @@
 ---
-apiVersion: source.toolkit.fluxcd.io/v1
-kind: OCIRepository
-metadata:
-  name: istio-base
-spec:
-  interval: 1h
-  url: oci://ghcr.io/istio/release/charts/base
-  ref:
-    tag: 1.32.1
-    digest: sha256:89e2e42ca40fefa95df59053b8fbf3658b08b825bd93be8f035e89be759ea831
----
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
@@ -18,9 +7,14 @@ metadata:
     patches.flux.home.arpa/helmrelease.append-drift-detection: "true"
 spec:
   interval: 1h
-  chartRef:
+  chart:
     kind: OCIRepository
-    name: istio-base
+    spec:
+      interval: 1h
+      url: oci://ghcr.io/istio/release/charts/base
+      ref:
+        tag: 1.32.1
+        digest: sha256:89e2e42ca40fefa95df59053b8fbf3658b08b825bd93be8f035e89be759ea831
   driftDetection:
     ignore:
       - paths:

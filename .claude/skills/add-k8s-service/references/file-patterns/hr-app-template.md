@@ -4,21 +4,6 @@ Use the latest app-template by default. Always pin the chart version and all ima
 
 ```yaml
 ---
-apiVersion: source.toolkit.fluxcd.io/v1
-kind: OCIRepository
-metadata:
-  name: <service>
-spec:
-  interval: 1h
-  url: oci://ghcr.io/bjw-s-labs/helm/app-template
-  ref:
-    tag: 5.3.0
-  verify:
-    provider: cosign
-    matchOIDCIdentity:
-      - issuer: ^https://token\.actions\.githubusercontent\.com$
-        subject: ^https://github\.com/bjw-s-labs/helm-charts/\.github/workflows/chart-release-steps\.yaml@refs/.+$
----
 # yaml-language-server: $schema=https://raw.githubusercontent.com/bjw-s/helm-charts/main/charts/other/app-template/schemas/helmrelease-helm-v2.schema.json
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
@@ -26,9 +11,18 @@ metadata:
   name: <service>
 spec:
   interval: 5m
-  chartRef:
+  chart:
     kind: OCIRepository
-    name: <service>
+    spec:
+      interval: 1h
+      url: oci://ghcr.io/bjw-s-labs/helm/app-template
+      ref:
+        tag: 5.3.0
+      verify:
+        provider: cosign
+        matchOIDCIdentity:
+          - issuer: ^https://token\.actions\.githubusercontent\.com$
+            subject: ^https://github\.com/bjw-s-labs/helm-charts/\.github/workflows/chart-release-steps\.yaml@refs/.+$
   values:
     controllers:
       <service>:

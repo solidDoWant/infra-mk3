@@ -1,25 +1,19 @@
 ---
-apiVersion: source.toolkit.fluxcd.io/v1
-kind: OCIRepository
-metadata:
-  name: tekton-operator
-spec:
-  interval: 1h
-  url: oci://ghcr.io/tektoncd/operator/charts/tekton-operator
-  # The chart isn't cosign-signed, so the digest is the only pin.
-  ref:
-    tag: 0.82.1
-    digest: sha256:59a885e4f8dca668b928d65f7dd66e8442effed2a3560396c20fe8e8d0f242e9
----
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
   name: tekton-operator
 spec:
   interval: 1h
-  chartRef:
+  chart:
     kind: OCIRepository
-    name: tekton-operator
+    spec:
+      interval: 1h
+      url: oci://ghcr.io/tektoncd/operator/charts/tekton-operator
+      # The chart isn't cosign-signed, so the digest is the only pin.
+      ref:
+        tag: 0.82.1
+        digest: sha256:59a885e4f8dca668b928d65f7dd66e8442effed2a3560396c20fe8e8d0f242e9
   values:
     # The CRDs are installed by the tekton-operator-crds Kustomization (../crds).
     installCRDs: false

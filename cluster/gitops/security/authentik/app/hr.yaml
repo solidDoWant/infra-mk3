@@ -1,15 +1,4 @@
 ---
-apiVersion: source.toolkit.fluxcd.io/v1
-kind: OCIRepository
-metadata:
-  name: authentik
-spec:
-  interval: 1h
-  url: oci://ghcr.io/goauthentik/helm-charts/authentik
-  ref:
-    tag: 2026.11.0
-    digest: sha256:fa303d033d4e32b27f291f222cdca76082126edcb4e7fbafa7d0f394a70881e5
----
 # cspell:words REQS certfile
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
@@ -19,9 +8,14 @@ spec:
   interval: 5m
   # DB migrations can outlast the 5m default; a rollback onto a migrated schema is worse
   timeout: 15m
-  chartRef:
+  chart:
     kind: OCIRepository
-    name: authentik
+    spec:
+      interval: 1h
+      url: oci://ghcr.io/goauthentik/helm-charts/authentik
+      ref:
+        tag: 2026.11.0
+        digest: sha256:fa303d033d4e32b27f291f222cdca76082126edcb4e7fbafa7d0f394a70881e5
   values:
     global:
       podLabels:

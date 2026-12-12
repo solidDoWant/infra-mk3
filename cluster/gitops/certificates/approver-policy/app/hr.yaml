@@ -1,15 +1,4 @@
 ---
-apiVersion: source.toolkit.fluxcd.io/v1
-kind: OCIRepository
-metadata:
-  name: approver-policy
-spec:
-  interval: 1h
-  url: oci://quay.io/jetstack/charts/cert-manager-approver-policy
-  ref:
-    tag: v0.29.0
-    digest: sha256:cae8441d605c6df06d7bb65538b82c0c47f032a1c594239ae31dc8932d4de832
----
 # This service needs to be highly available.
 # If this service fails then cert-manager will fail.
 apiVersion: helm.toolkit.fluxcd.io/v2
@@ -18,9 +7,14 @@ metadata:
   name: &app_name approver-policy
 spec:
   interval: 1h
-  chartRef:
+  chart:
     kind: OCIRepository
-    name: approver-policy
+    spec:
+      interval: 1h
+      url: oci://quay.io/jetstack/charts/cert-manager-approver-policy
+      ref:
+        tag: v0.29.0
+        digest: sha256:cae8441d605c6df06d7bb65538b82c0c47f032a1c594239ae31dc8932d4de832
   values:
     image:
       repository: quay.io/jetstack/cert-manager-approver-policy

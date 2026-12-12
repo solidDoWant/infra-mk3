@@ -1,31 +1,25 @@
 ---
-apiVersion: source.toolkit.fluxcd.io/v1
-kind: OCIRepository
-metadata:
-  name: goldilocks
-spec:
-  interval: 1h
-  # Stop-gap mirror, pruned 6 months after upstream publishes an OCI chart.
-  # Switch to the official chart once https://github.com/FairwindsOps/charts/issues/1817 lands.
-  url: oci://ghcr.io/home-operations/charts-mirror/goldilocks
-  ref:
-    tag: 11.3.2
-    digest: sha256:2b97ec9f68f22d5f6774b03382a9970009f1007d2396aab1936cc28dc60167e7
-  verify:
-    provider: cosign
-    matchOIDCIdentity:
-      - issuer: ^https://token\.actions\.githubusercontent\.com$
-        subject: ^https://github\.com/home-operations/charts-mirror/\.github/workflows/app-builder\.yaml@refs/.+$
----
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
   name: goldilocks
 spec:
   interval: 5m
-  chartRef:
+  chart:
     kind: OCIRepository
-    name: goldilocks
+    spec:
+      interval: 1h
+      # Stop-gap mirror, pruned 6 months after upstream publishes an OCI chart.
+      # Switch to the official chart once https://github.com/FairwindsOps/charts/issues/1817 lands.
+      url: oci://ghcr.io/home-operations/charts-mirror/goldilocks
+      ref:
+        tag: 11.3.2
+        digest: sha256:2b97ec9f68f22d5f6774b03382a9970009f1007d2396aab1936cc28dc60167e7
+      verify:
+        provider: cosign
+        matchOIDCIdentity:
+          - issuer: ^https://token\.actions\.githubusercontent\.com$
+            subject: ^https://github\.com/home-operations/charts-mirror/\.github/workflows/app-builder\.yaml@refs/.+$
   values:
     image:
       repository: us-docker.pkg.dev/fairwinds-ops/oss/goldilocks

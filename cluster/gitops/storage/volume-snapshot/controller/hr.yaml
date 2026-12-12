@@ -1,15 +1,4 @@
 ---
-apiVersion: source.toolkit.fluxcd.io/v1
-kind: OCIRepository
-metadata:
-  name: volume-snapshot-controller
-spec:
-  interval: 1h
-  url: oci://ghcr.io/piraeusdatastore/helm-charts/snapshot-controller
-  ref:
-    tag: 5.4.1
-    digest: sha256:dae3f46022b42a46a1f6d2489a4ee16d9b55f85e07c36c3d6063bcb0e1b35a69
----
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
@@ -18,9 +7,14 @@ metadata:
     patches.flux.home.arpa/helmrelease.skip-crds: "true"
 spec:
   interval: 5m
-  chartRef:
+  chart:
     kind: OCIRepository
-    name: volume-snapshot-controller
+    spec:
+      interval: 1h
+      url: oci://ghcr.io/piraeusdatastore/helm-charts/snapshot-controller
+      ref:
+        tag: 5.4.1
+        digest: sha256:dae3f46022b42a46a1f6d2489a4ee16d9b55f85e07c36c3d6063bcb0e1b35a69
   values:
     installCRDs: false
     webhook:

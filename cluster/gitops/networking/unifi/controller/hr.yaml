@@ -1,20 +1,4 @@
 ---
-apiVersion: source.toolkit.fluxcd.io/v1
-kind: OCIRepository
-metadata:
-  name: unifi-controller
-spec:
-  interval: 1h
-  url: oci://ghcr.io/bjw-s-labs/helm/app-template
-  ref:
-    tag: 5.4.0
-    digest: sha256:40269a78a91c82d942218a170e0f45060623566284e265e03562506287a884c1
-  verify:
-    provider: cosign
-    matchOIDCIdentity:
-      - issuer: ^https://token\.actions\.githubusercontent\.com$
-        subject: ^https://github\.com/bjw-s-labs/helm-charts/\.github/workflows/chart-release-steps\.yaml@refs/.+$
----
 # yaml-language-server: $schema=https://raw.githubusercontent.com/bjw-s/helm-charts/main/charts/other/app-template/schemas/helmrelease-helm-v2.schema.json
 # TODO pull all unifi stuff - there is _a lot_ of phoning
 # home/analytics/telemetry. On top of that, there is no
@@ -28,9 +12,19 @@ metadata:
   name: unifi-controller
 spec:
   interval: 5m
-  chartRef:
+  chart:
     kind: OCIRepository
-    name: unifi-controller
+    spec:
+      interval: 1h
+      url: oci://ghcr.io/bjw-s-labs/helm/app-template
+      ref:
+        tag: 5.4.0
+        digest: sha256:40269a78a91c82d942218a170e0f45060623566284e265e03562506287a884c1
+      verify:
+        provider: cosign
+        matchOIDCIdentity:
+          - issuer: ^https://token\.actions\.githubusercontent\.com$
+            subject: ^https://github\.com/bjw-s-labs/helm-charts/\.github/workflows/chart-release-steps\.yaml@refs/.+$
   values:
     # This is not HA in any sense because the controller does not support
     # multiple concurrent instances, and I don't want to take the time to

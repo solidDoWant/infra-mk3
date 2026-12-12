@@ -1,20 +1,4 @@
 ---
-# The project's own chart (solidDoWant/insurgency-mapgen, deploy/chart),
-# published by its CI to the private Harbor. Follows a version range the
-# owner approves once, so merged builder changes deploy without a new PR.
-apiVersion: source.toolkit.fluxcd.io/v1
-kind: OCIRepository
-metadata:
-  name: insurgency-mapgen
-spec:
-  interval: 10m
-  url: oci://harbor.${SECRET_PUBLIC_DOMAIN_NAME}/insurgency-mapgen/charts/insurgency-mapgen
-  ref:
-    semver: ">=0.1.0 <1.0.0"
-  # Written by harbor-pull-robot.yaml.
-  secretRef:
-    name: harbor-pull
----
 # The insurgency-mapgen build service (docs/design/phase-2.md in the project):
 # a gateway the project's agents call, and KEDA-scaled Temporal workers that
 # compile maps and run nav generation and bot rounds on the game's x64
@@ -25,9 +9,19 @@ metadata:
   name: insurgency-mapgen
 spec:
   interval: 5m
-  chartRef:
+  # The project's own chart (solidDoWant/insurgency-mapgen, deploy/chart),
+  # published by its CI to the private Harbor. Follows a version range the
+  # owner approves once, so merged builder changes deploy without a new PR.
+  chart:
     kind: OCIRepository
-    name: insurgency-mapgen
+    spec:
+      interval: 10m
+      url: oci://harbor.${SECRET_PUBLIC_DOMAIN_NAME}/insurgency-mapgen/charts/insurgency-mapgen
+      ref:
+        semver: ">=0.1.0 <1.0.0"
+      # Written by harbor-pull-robot.yaml.
+      secretRef:
+        name: harbor-pull
   values:
     image:
       # Built by the project's CI (images/builder); the packaged chart sets

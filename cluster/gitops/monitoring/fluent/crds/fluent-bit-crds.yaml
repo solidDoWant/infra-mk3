@@ -1,27 +1,21 @@
 ---
-apiVersion: source.toolkit.fluxcd.io/v1
-kind: OCIRepository
-metadata:
-  name: fluent-operator-fluent-bit-crds
-spec:
-  interval: 1h
-  url: oci://ghcr.io/fluent/helm-charts/fluent-operator-fluent-bit-crds
-  ref:
-    tag: 4.5.0
-    digest: sha256:e8f3f3b8efc648fda1486e22b8faad345d517515bcce57ff6b3d35eb5dacad0a
-  # Signed by a shared reusable workflow; the identity does not pin the fluent repo.
-  verify:
-    provider: cosign
-    matchOIDCIdentity:
-      - issuer: ^https://token\.actions\.githubusercontent\.com$
-        subject: ^https://github\.com/action-stars/helm-workflows/\.github/workflows/release\.yaml@[0-9a-f]{40}$
----
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
   name: fluent-operator-fluent-bit-crds
 spec:
   interval: 5m
-  chartRef:
+  chart:
     kind: OCIRepository
-    name: fluent-operator-fluent-bit-crds
+    spec:
+      interval: 1h
+      url: oci://ghcr.io/fluent/helm-charts/fluent-operator-fluent-bit-crds
+      ref:
+        tag: 4.5.0
+        digest: sha256:e8f3f3b8efc648fda1486e22b8faad345d517515bcce57ff6b3d35eb5dacad0a
+      # Signed by a shared reusable workflow; the identity does not pin the fluent repo.
+      verify:
+        provider: cosign
+        matchOIDCIdentity:
+          - issuer: ^https://token\.actions\.githubusercontent\.com$
+            subject: ^https://github\.com/action-stars/helm-workflows/\.github/workflows/release\.yaml@[0-9a-f]{40}$

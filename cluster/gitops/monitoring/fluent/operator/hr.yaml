@@ -1,30 +1,24 @@
 ---
-apiVersion: source.toolkit.fluxcd.io/v1
-kind: OCIRepository
-metadata:
-  name: fluent-operator
-spec:
-  interval: 1h
-  url: oci://ghcr.io/fluent/helm-charts/fluent-operator
-  ref:
-    tag: 4.5.0
-    digest: sha256:63f89e3751d6c57ab810151a5d4587659355879c4352d6860248949fd5f2bde4
-  # Signed by a shared reusable workflow; the identity does not pin the fluent repo.
-  verify:
-    provider: cosign
-    matchOIDCIdentity:
-      - issuer: ^https://token\.actions\.githubusercontent\.com$
-        subject: ^https://github\.com/action-stars/helm-workflows/\.github/workflows/release\.yaml@[0-9a-f]{40}$
----
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
   name: fluent-operator
 spec:
   interval: 5m
-  chartRef:
+  chart:
     kind: OCIRepository
-    name: fluent-operator
+    spec:
+      interval: 1h
+      url: oci://ghcr.io/fluent/helm-charts/fluent-operator
+      ref:
+        tag: 4.5.0
+        digest: sha256:63f89e3751d6c57ab810151a5d4587659355879c4352d6860248949fd5f2bde4
+      # Signed by a shared reusable workflow; the identity does not pin the fluent repo.
+      verify:
+        provider: cosign
+        matchOIDCIdentity:
+          - issuer: ^https://token\.actions\.githubusercontent\.com$
+            subject: ^https://github\.com/action-stars/helm-workflows/\.github/workflows/release\.yaml@[0-9a-f]{40}$
   values:
     containerRuntime: containerd
     Kubernetes: false # Don't deploy the built-in k8s pipeline
