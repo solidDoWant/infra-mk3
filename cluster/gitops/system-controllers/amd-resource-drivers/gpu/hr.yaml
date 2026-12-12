@@ -1,31 +1,25 @@
 ---
-apiVersion: source.toolkit.fluxcd.io/v1
-kind: OCIRepository
-metadata:
-  name: amd-resource-drivers-gpu
-spec:
-  interval: 1h
-  # Stop-gap mirror, pruned 6 months after upstream publishes an OCI chart.
-  # Switch to the official chart once ROCm publishes one (tracker: https://github.com/home-operations/charts-mirror/issues/8).
-  url: oci://ghcr.io/home-operations/charts-mirror/k8s-gpu-dra-driver
-  ref:
-    tag: 1.0.1
-    digest: sha256:3435d7adebcda6489f6ee7df29c0bf7a239772f9f1256ebeca3b40432d619385
-  verify:
-    provider: cosign
-    matchOIDCIdentity:
-      - issuer: ^https://token\.actions\.githubusercontent\.com$
-        subject: ^https://github\.com/home-operations/charts-mirror/\.github/workflows/app-builder\.yaml@refs/.+$
----
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
   name: amd-resource-drivers-gpu
 spec:
   interval: 5m
-  chartRef:
+  chart:
     kind: OCIRepository
-    name: amd-resource-drivers-gpu
+    spec:
+      interval: 1h
+      # Stop-gap mirror, pruned 6 months after upstream publishes an OCI chart.
+      # Switch to the official chart once ROCm publishes one (tracker: https://github.com/home-operations/charts-mirror/issues/8).
+      url: oci://ghcr.io/home-operations/charts-mirror/k8s-gpu-dra-driver
+      ref:
+        tag: 1.0.1
+        digest: sha256:3435d7adebcda6489f6ee7df29c0bf7a239772f9f1256ebeca3b40432d619385
+      verify:
+        provider: cosign
+        matchOIDCIdentity:
+          - issuer: ^https://token\.actions\.githubusercontent\.com$
+            subject: ^https://github\.com/home-operations/charts-mirror/\.github/workflows/app-builder\.yaml@refs/.+$
   values:
     image:
       repository: mirror.gcr.io/rocm/k8s-gpu-dra-driver

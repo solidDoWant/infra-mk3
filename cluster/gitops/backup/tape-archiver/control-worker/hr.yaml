@@ -1,15 +1,4 @@
 ---
-apiVersion: source.toolkit.fluxcd.io/v1
-kind: OCIRepository
-metadata:
-  name: tape-archiver-control-worker
-spec:
-  interval: 1h
-  url: oci://ghcr.io/soliddowant/charts/tape-archiver-control-worker
-  ref:
-    tag: 0.0.20
-    digest: sha256:ec9a814a32dbe49c9e97af9e02067397d2b087c52ee0d838810fb3b2f1d269d4
----
 # tape-archiver control worker: Kubernetes-side orchestrator (snapshot
 # resolution, bin-packing) for tape backup runs. The bulk-data counterpart
 # (data worker) runs on ubuntu-storage-host-01 via systemd — see
@@ -21,9 +10,14 @@ metadata:
   name: tape-archiver-control-worker
 spec:
   interval: 5m
-  chartRef:
+  chart:
     kind: OCIRepository
-    name: tape-archiver-control-worker
+    spec:
+      interval: 1h
+      url: oci://ghcr.io/soliddowant/charts/tape-archiver-control-worker
+      ref:
+        tag: 0.0.20
+        digest: sha256:ec9a814a32dbe49c9e97af9e02067397d2b087c52ee0d838810fb3b2f1d269d4
   values:
     config:
       temporal:

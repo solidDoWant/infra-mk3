@@ -1,29 +1,23 @@
 ---
-apiVersion: source.toolkit.fluxcd.io/v1
-kind: OCIRepository
-metadata:
-  name: crd-schema-publisher
-spec:
-  interval: 1h
-  url: oci://ghcr.io/sholdee/charts/crd-schema-publisher
-  ref:
-    tag: 2026.1121.63640
-    digest: sha256:b48aa671fcafcbda8f475cfd81c38c5df15667f4fcc04c7a065d7d61c3e0c4a9
-  verify:
-    provider: cosign
-    matchOIDCIdentity:
-      - issuer: ^https://token\.actions\.githubusercontent\.com$
-        subject: ^https://github\.com/sholdee/crd-schema-publisher/\.github/workflows/release\.yaml@refs/.+$
----
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
   name: crd-schema-publisher
 spec:
   interval: 1h
-  chartRef:
+  chart:
     kind: OCIRepository
-    name: crd-schema-publisher
+    spec:
+      interval: 1h
+      url: oci://ghcr.io/sholdee/charts/crd-schema-publisher
+      ref:
+        tag: 2026.1121.63640
+        digest: sha256:b48aa671fcafcbda8f475cfd81c38c5df15667f4fcc04c7a065d7d61c3e0c4a9
+      verify:
+        provider: cosign
+        matchOIDCIdentity:
+          - issuer: ^https://token\.actions\.githubusercontent\.com$
+            subject: ^https://github\.com/sholdee/crd-schema-publisher/\.github/workflows/release\.yaml@refs/.+$
   values:
     fullnameOverride: crd-schema-publisher
     image:

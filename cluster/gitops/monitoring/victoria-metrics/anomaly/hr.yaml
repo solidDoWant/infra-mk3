@@ -1,20 +1,4 @@
 ---
-apiVersion: source.toolkit.fluxcd.io/v1
-kind: OCIRepository
-metadata:
-  name: victoria-metrics-anomaly
-spec:
-  interval: 1h
-  url: oci://ghcr.io/victoriametrics/helm-charts/victoria-metrics-anomaly
-  ref:
-    tag: 1.12.22
-    digest: sha256:6e3a3879d9290d3d3b1028a568aaa89381fcdf3fdc5e155ddeb4d40375e002e8
-  verify:
-    provider: cosign
-    matchOIDCIdentity:
-      - issuer: ^https://token\.actions\.githubusercontent\.com$
-        subject: ^https://github\.com/VictoriaMetrics/helm-charts/\.github/workflows/release\.yaml@refs/.+$
----
 # cspell:words pgmajfault
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
@@ -22,9 +6,19 @@ metadata:
   name: victoria-metrics-anomaly
 spec:
   interval: 5m
-  chartRef:
+  chart:
     kind: OCIRepository
-    name: victoria-metrics-anomaly
+    spec:
+      interval: 1h
+      url: oci://ghcr.io/victoriametrics/helm-charts/victoria-metrics-anomaly
+      ref:
+        tag: 1.12.22
+        digest: sha256:6e3a3879d9290d3d3b1028a568aaa89381fcdf3fdc5e155ddeb4d40375e002e8
+      verify:
+        provider: cosign
+        matchOIDCIdentity:
+          - issuer: ^https://token\.actions\.githubusercontent\.com$
+            subject: ^https://github\.com/VictoriaMetrics/helm-charts/\.github/workflows/release\.yaml@refs/.+$
   values:
     podDisruptionBudget:
       enabled: true

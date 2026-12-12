@@ -1,25 +1,19 @@
 ---
-apiVersion: source.toolkit.fluxcd.io/v1
-kind: OCIRepository
-metadata:
-  name: githubgate
-spec:
-  interval: 1h
-  # Not cosign-signed yet, so no verify block.
-  url: oci://ghcr.io/soliddowant/charts/githubgate
-  ref:
-    tag: 0.7.3
-    digest: sha256:21dddfe36fcca486de86c084232f3a9b08dcac6bac4a0a6bb641109b4fc84d75
----
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
   name: githubgate
 spec:
   interval: 1h
-  chartRef:
+  chart:
     kind: OCIRepository
-    name: githubgate
+    spec:
+      interval: 1h
+      # Not cosign-signed yet, so no verify block.
+      url: oci://ghcr.io/soliddowant/charts/githubgate
+      ref:
+        tag: 0.7.3
+        digest: sha256:21dddfe36fcca486de86c084232f3a9b08dcac6bac4a0a6bb641109b4fc84d75
   values:
     # CRDs are deployed in a separate Flux Kustomization (githubgate-crds).
     crds:

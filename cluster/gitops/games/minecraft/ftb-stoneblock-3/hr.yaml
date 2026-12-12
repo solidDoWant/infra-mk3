@@ -1,24 +1,18 @@
 ---
-apiVersion: source.toolkit.fluxcd.io/v1
-kind: OCIRepository
-metadata:
-  name: minecraft-ftb-stoneblock-3
-spec:
-  interval: 1h
-  url: oci://ghcr.io/itzg/minecraft-server-charts/minecraft
-  ref:
-    tag: 5.4.1
-    digest: sha256:347cbd6d57e2eed7eeea8a77fa1eca504fe1869543faed3dc8d7d133e7ee8024
----
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
   name: minecraft-ftb-stoneblock-3
 spec:
   interval: 5m
-  chartRef:
+  chart:
     kind: OCIRepository
-    name: minecraft-ftb-stoneblock-3
+    spec:
+      interval: 1h
+      url: oci://ghcr.io/itzg/minecraft-server-charts/minecraft
+      ref:
+        tag: 5.4.1
+        digest: sha256:347cbd6d57e2eed7eeea8a77fa1eca504fe1869543faed3dc8d7d133e7ee8024
   values:
     resources:
       requests:

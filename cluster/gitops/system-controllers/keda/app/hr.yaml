@@ -1,31 +1,25 @@
 ---
-apiVersion: source.toolkit.fluxcd.io/v1
-kind: OCIRepository
-metadata:
-  name: keda
-spec:
-  interval: 1h
-  # Stop-gap mirror, pruned 6 months after upstream publishes an OCI chart.
-  # Switch to the official chart once https://github.com/kedacore/charts/issues/20 lands.
-  url: oci://ghcr.io/home-operations/charts-mirror/keda
-  ref:
-    tag: 2.21.1
-    digest: sha256:c0355de9486c09180e2eabf1c5c8f603c12d4dbd52794ab7ba452cd382548f4b
-  verify:
-    provider: cosign
-    matchOIDCIdentity:
-      - issuer: ^https://token\.actions\.githubusercontent\.com$
-        subject: ^https://github\.com/home-operations/charts-mirror/\.github/workflows/app-builder\.yaml@refs/.+$
----
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
   name: keda
 spec:
   interval: 1h
-  chartRef:
+  chart:
     kind: OCIRepository
-    name: keda
+    spec:
+      interval: 1h
+      # Stop-gap mirror, pruned 6 months after upstream publishes an OCI chart.
+      # Switch to the official chart once https://github.com/kedacore/charts/issues/20 lands.
+      url: oci://ghcr.io/home-operations/charts-mirror/keda
+      ref:
+        tag: 2.21.1
+        digest: sha256:c0355de9486c09180e2eabf1c5c8f603c12d4dbd52794ab7ba452cd382548f4b
+      verify:
+        provider: cosign
+        matchOIDCIdentity:
+          - issuer: ^https://token\.actions\.githubusercontent\.com$
+            subject: ^https://github\.com/home-operations/charts-mirror/\.github/workflows/app-builder\.yaml@refs/.+$
   values:
     # CRDs are deployed in a separate Flux Kustomization (keda-crds).
     crds:

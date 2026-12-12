@@ -1,22 +1,4 @@
 ---
-apiVersion: source.toolkit.fluxcd.io/v1
-kind: OCIRepository
-metadata:
-  name: ceph-csi-drivers
-spec:
-  interval: 1h
-  # Stop-gap mirror, pruned 6 months after upstream publishes an OCI chart.
-  # Switch to the official chart once https://github.com/ceph/ceph-csi-operator/issues/488 lands.
-  url: oci://ghcr.io/home-operations/charts-mirror/ceph-csi-drivers
-  ref:
-    tag: 1.1.0
-    digest: sha256:8c9ddb89e991889a41876b4eac85908a04dbe007b3766843bdac5db59ccab2a2
-  verify:
-    provider: cosign
-    matchOIDCIdentity:
-      - issuer: ^https://token\.actions\.githubusercontent\.com$
-        subject: ^https://github\.com/home-operations/charts-mirror/\.github/workflows/app-builder\.yaml@refs/.+$
----
 # Rook >= 1.20 no longer deploys the CSI drivers. This chart owns the
 # OperatorConfig/Driver CRs (adopted from Rook, which pre-labelled them for a
 # release named exactly `ceph-csi-drivers`) plus the plugin RBAC.
@@ -29,9 +11,21 @@ metadata:
 spec:
   interval: 5m
   releaseName: ceph-csi-drivers
-  chartRef:
+  chart:
     kind: OCIRepository
-    name: ceph-csi-drivers
+    spec:
+      interval: 1h
+      # Stop-gap mirror, pruned 6 months after upstream publishes an OCI chart.
+      # Switch to the official chart once https://github.com/ceph/ceph-csi-operator/issues/488 lands.
+      url: oci://ghcr.io/home-operations/charts-mirror/ceph-csi-drivers
+      ref:
+        tag: 1.1.0
+        digest: sha256:8c9ddb89e991889a41876b4eac85908a04dbe007b3766843bdac5db59ccab2a2
+      verify:
+        provider: cosign
+        matchOIDCIdentity:
+          - issuer: ^https://token\.actions\.githubusercontent\.com$
+            subject: ^https://github\.com/home-operations/charts-mirror/\.github/workflows/app-builder\.yaml@refs/.+$
   values:
     # Defaults the operator fills into any Driver field left unset
     operatorConfig:

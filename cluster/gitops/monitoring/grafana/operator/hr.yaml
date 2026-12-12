@@ -1,15 +1,4 @@
 ---
-apiVersion: source.toolkit.fluxcd.io/v1
-kind: OCIRepository
-metadata:
-  name: grafana-operator
-spec:
-  interval: 1h
-  url: oci://ghcr.io/grafana/helm-charts/grafana-operator
-  ref:
-    tag: 5.26.0
-    digest: sha256:ed199fff9f727777762762496c5663047d46fc208889ba568420e3f11e490539
----
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
@@ -19,9 +8,14 @@ metadata:
     patches.flux.home.arpa/helmrelease.skip-crds: "true"
 spec:
   interval: 5m
-  chartRef:
+  chart:
     kind: OCIRepository
-    name: grafana-operator
+    spec:
+      interval: 1h
+      url: oci://ghcr.io/grafana/helm-charts/grafana-operator
+      ref:
+        tag: 5.26.0
+        digest: sha256:ed199fff9f727777762762496c5663047d46fc208889ba568420e3f11e490539
   values:
     image:
       registry: ghcr.io

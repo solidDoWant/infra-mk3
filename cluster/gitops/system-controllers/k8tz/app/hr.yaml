@@ -1,24 +1,18 @@
 ---
-apiVersion: source.toolkit.fluxcd.io/v1
-kind: OCIRepository
-metadata:
-  name: k8tz
-spec:
-  interval: 1h
-  url: oci://ghcr.io/k8tz/k8tz/charts/k8tz
-  ref:
-    tag: 0.22.0
-    digest: sha256:00179ecf0da401358fbb7e094ab0f41e67ab1c03a5d0e5e9c67377ea8ef614e3
----
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
   name: &app_name k8tz
 spec:
   interval: 1h
-  chartRef:
+  chart:
     kind: OCIRepository
-    name: k8tz
+    spec:
+      interval: 1h
+      url: oci://ghcr.io/k8tz/k8tz/charts/k8tz
+      ref:
+        tag: 0.22.0
+        digest: sha256:00179ecf0da401358fbb7e094ab0f41e67ab1c03a5d0e5e9c67377ea8ef614e3
   values:
     # Also the init container the webhook injects.
     image:

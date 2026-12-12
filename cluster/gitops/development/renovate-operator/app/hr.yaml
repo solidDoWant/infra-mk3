@@ -1,29 +1,23 @@
 ---
-apiVersion: source.toolkit.fluxcd.io/v1
-kind: OCIRepository
-metadata:
-  name: renovate-operator
-spec:
-  interval: 1h
-  url: oci://ghcr.io/mogenius/helm-charts/renovate-operator
-  ref:
-    tag: 7.1.0
-    digest: sha256:051d24eb21b58d0fd791269ecd5fdf2555bb783b9d5ba07bcf43134fa6c57091
-  verify:
-    provider: cosign
-    matchOIDCIdentity:
-      - issuer: ^https://token\.actions\.githubusercontent\.com$
-        subject: ^https://github\.com/mogenius/renovate-operator/\.github/workflows/release\.yaml@refs/.+$
----
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
   name: renovate-operator
 spec:
   interval: 1h
-  chartRef:
+  chart:
     kind: OCIRepository
-    name: renovate-operator
+    spec:
+      interval: 1h
+      url: oci://ghcr.io/mogenius/helm-charts/renovate-operator
+      ref:
+        tag: 7.1.0
+        digest: sha256:051d24eb21b58d0fd791269ecd5fdf2555bb783b9d5ba07bcf43134fa6c57091
+      verify:
+        provider: cosign
+        matchOIDCIdentity:
+          - issuer: ^https://token\.actions\.githubusercontent\.com$
+            subject: ^https://github\.com/mogenius/renovate-operator/\.github/workflows/release\.yaml@refs/.+$
   values:
     fullnameOverride: renovate-operator
     image:

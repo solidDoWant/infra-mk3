@@ -1,20 +1,4 @@
 ---
-apiVersion: source.toolkit.fluxcd.io/v1
-kind: OCIRepository
-metadata:
-  name: lingarr
-spec:
-  interval: 1h
-  url: oci://ghcr.io/bjw-s-labs/helm/app-template
-  ref:
-    tag: 5.4.0
-    digest: sha256:40269a78a91c82d942218a170e0f45060623566284e265e03562506287a884c1
-  verify:
-    provider: cosign
-    matchOIDCIdentity:
-      - issuer: ^https://token\.actions\.githubusercontent\.com$
-        subject: ^https://github\.com/bjw-s-labs/helm-charts/\.github/workflows/chart-release-steps\.yaml@refs/.+$
----
 # yaml-language-server: $schema=https://raw.githubusercontent.com/bjw-s/helm-charts/main/charts/other/app-template/schemas/helmrelease-helm-v2.schema.json
 # This is deployed as a service to handle translation requests exclusively, rather than also managing on-disk subtitle files.
 # This prevents Bazarr and other tooling from fighting over the same files and lets Lingarr focus on translation and not also be a file manager.
@@ -24,9 +8,19 @@ metadata:
   name: lingarr
 spec:
   interval: 5m
-  chartRef:
+  chart:
     kind: OCIRepository
-    name: lingarr
+    spec:
+      interval: 1h
+      url: oci://ghcr.io/bjw-s-labs/helm/app-template
+      ref:
+        tag: 5.4.0
+        digest: sha256:40269a78a91c82d942218a170e0f45060623566284e265e03562506287a884c1
+      verify:
+        provider: cosign
+        matchOIDCIdentity:
+          - issuer: ^https://token\.actions\.githubusercontent\.com$
+            subject: ^https://github\.com/bjw-s-labs/helm-charts/\.github/workflows/chart-release-steps\.yaml@refs/.+$
   values:
     controllers:
       lingarr:

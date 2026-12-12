@@ -1,21 +1,4 @@
 ---
-apiVersion: source.toolkit.fluxcd.io/v1
-kind: OCIRepository
-metadata:
-  namespace: ci
-  name: ci-docker-cache-promoter
-spec:
-  interval: 1h
-  url: oci://ghcr.io/bjw-s-labs/helm/app-template
-  ref:
-    tag: 5.4.0
-    digest: sha256:40269a78a91c82d942218a170e0f45060623566284e265e03562506287a884c1
-  verify:
-    provider: cosign
-    matchOIDCIdentity:
-      - issuer: ^https://token\.actions\.githubusercontent\.com$
-        subject: ^https://github\.com/bjw-s-labs/helm-charts/\.github/workflows/chart-release-steps\.yaml@refs/.+$
----
 # yaml-language-server: $schema=https://raw.githubusercontent.com/bjw-s-labs/helm-charts/refs/tags/app-template-5.3.0/charts/other/app-template/values.schema.json
 # Promotes the Docker cache of each project's newest successful default-branch
 # push build to be its golden cache (script/promote.sh). It watches push
@@ -28,9 +11,19 @@ metadata:
   name: ci-docker-cache-promoter
 spec:
   interval: 5m
-  chartRef:
+  chart:
     kind: OCIRepository
-    name: ci-docker-cache-promoter
+    spec:
+      interval: 1h
+      url: oci://ghcr.io/bjw-s-labs/helm/app-template
+      ref:
+        tag: 5.4.0
+        digest: sha256:40269a78a91c82d942218a170e0f45060623566284e265e03562506287a884c1
+      verify:
+        provider: cosign
+        matchOIDCIdentity:
+          - issuer: ^https://token\.actions\.githubusercontent\.com$
+            subject: ^https://github\.com/bjw-s-labs/helm-charts/\.github/workflows/chart-release-steps\.yaml@refs/.+$
   values:
     controllers:
       promoter:

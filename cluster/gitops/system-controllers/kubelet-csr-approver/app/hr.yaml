@@ -1,24 +1,18 @@
 ---
-apiVersion: source.toolkit.fluxcd.io/v1
-kind: OCIRepository
-metadata:
-  name: kubelet-csr-approver
-spec:
-  interval: 1h
-  url: oci://ghcr.io/postfinance/charts/kubelet-csr-approver
-  ref:
-    tag: 1.2.16
-    digest: sha256:0c12f1db0483dc850a623dd0eaf4875d9cfa2afaefb6c5d33341bcb4fd1b15ab
----
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
   name: kubelet-csr-approver
 spec:
   interval: 1h
-  chartRef:
+  chart:
     kind: OCIRepository
-    name: kubelet-csr-approver
+    spec:
+      interval: 1h
+      url: oci://ghcr.io/postfinance/charts/kubelet-csr-approver
+      ref:
+        tag: 1.2.16
+        digest: sha256:0c12f1db0483dc850a623dd0eaf4875d9cfa2afaefb6c5d33341bcb4fd1b15ab
   # These values are used for the initial deployment
   valuesFrom:
     - kind: ConfigMap

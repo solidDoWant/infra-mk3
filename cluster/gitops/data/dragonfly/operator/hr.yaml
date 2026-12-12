@@ -1,24 +1,18 @@
 ---
-apiVersion: source.toolkit.fluxcd.io/v1
-kind: OCIRepository
-metadata:
-  name: dragonfly-operator
-spec:
-  interval: 1h
-  url: oci://ghcr.io/dragonflydb/dragonfly-operator/helm/dragonfly-operator
-  ref:
-    tag: v1.8.0
-    digest: sha256:c52cf016eafb100f2b4f8d7f4f1469b743aac0787a992dbda88cac4544a2eb14
----
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
   name: &app_name dragonfly-operator
 spec:
   interval: 5m
-  chartRef:
+  chart:
     kind: OCIRepository
-    name: dragonfly-operator
+    spec:
+      interval: 1h
+      url: oci://ghcr.io/dragonflydb/dragonfly-operator/helm/dragonfly-operator
+      ref:
+        tag: v1.8.0
+        digest: sha256:c52cf016eafb100f2b4f8d7f4f1469b743aac0787a992dbda88cac4544a2eb14
   values:
     replicaCount: 2
     rbacProxy:

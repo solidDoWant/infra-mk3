@@ -1,29 +1,23 @@
 ---
-apiVersion: source.toolkit.fluxcd.io/v1
-kind: OCIRepository
-metadata:
-  name: spegel
-spec:
-  interval: 1h
-  url: oci://ghcr.io/spegel-org/helm-charts/spegel
-  ref:
-    tag: 0.8.3
-    digest: sha256:a1b0c2ba42915dea9985c113aa867e1991f01aef2bfc7d24b85f8d4c5e2aab79
-  verify:
-    provider: cosign
-    matchOIDCIdentity:
-      - issuer: ^https://token\.actions\.githubusercontent\.com$
-        subject: ^https://github\.com/spegel-org/spegel/\.github/workflows/release\.yaml@refs/.+$
----
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
   name: spegel
 spec:
   interval: 1h
-  chartRef:
+  chart:
     kind: OCIRepository
-    name: spegel
+    spec:
+      interval: 1h
+      url: oci://ghcr.io/spegel-org/helm-charts/spegel
+      ref:
+        tag: 0.8.3
+        digest: sha256:a1b0c2ba42915dea9985c113aa867e1991f01aef2bfc7d24b85f8d4c5e2aab79
+      verify:
+        provider: cosign
+        matchOIDCIdentity:
+          - issuer: ^https://token\.actions\.githubusercontent\.com$
+            subject: ^https://github\.com/spegel-org/spegel/\.github/workflows/release\.yaml@refs/.+$
   # These values are used for the initial deployment
   valuesFrom:
     - kind: ConfigMap
