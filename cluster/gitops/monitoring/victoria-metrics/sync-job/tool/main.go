@@ -48,7 +48,7 @@ var expectedLog = regexp.MustCompile(` (applied (vmrule|dashboard) |skipping dis
 
 func main() {
 	log.SetFlags(0)
-	hrPath := flag.String("hr", "../../k8s-stack/hr.yaml", "file with the chart's OCIRepository (version) and HelmRelease (values)")
+	hrPath := flag.String("hr", "../../k8s-stack/hr.yaml", "HelmRelease with the chart's inline OCI source (version) and values")
 	outDir := flag.String("out", "../generated", "output directory, replaced entirely")
 	flag.Parse()
 
@@ -116,8 +116,8 @@ func run(hrPath, outDir string) error {
 	return nil
 }
 
-// readHelmRelease returns the chart version, from the OCIRepository's
-// spec.ref.tag, and the HelmRelease's spec.values. Both live in the same file.
+// readHelmRelease returns the chart version, from the HelmRelease's inline
+// OCI source (spec.chart.spec.ref.tag), and its spec.values.
 func readHelmRelease(path string) (string, []byte, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -132,9 +132,14 @@ func readHelmRelease(path string) (string, []byte, error) {
 		var doc struct {
 			Kind string `yaml:"kind"`
 			Spec struct {
-				Ref struct {
-					Tag string `yaml:"tag"`
-				} `yaml:"ref"`
+				Chart struct {
+					Kind string `yaml:"kind"`
+					Spec struct {
+						Ref struct {
+							Tag string `yaml:"tag"`
+						} `yaml:"ref"`
+					} `yaml:"spec"`
+				} `yaml:"chart"`
 				Values map[string]any `yaml:"values"`
 			} `yaml:"spec"`
 		}
@@ -146,16 +151,14 @@ func readHelmRelease(path string) (string, []byte, error) {
 			return "", nil, fmt.Errorf("parse YAML: %w", err)
 		}
 
-		switch doc.Kind {
-		case "OCIRepository":
-			version = doc.Spec.Ref.Tag
-		case "HelmRelease":
+		if doc.Kind == "HelmRelease" && doc.Spec.Chart.Kind == "OCIRepository" {
+			version = doc.Spec.Chart.Spec.Ref.Tag
 			values = doc.Spec.Values
 		}
 	}
 
 	if version == "" {
-		return "", nil, errors.New("no OCIRepository spec.ref.tag")
+		return "", nil, errors.New("no HelmRelease spec.chart.spec.ref.tag with kind OCIRepository")
 	}
 
 	b, err := yaml.Marshal(values)
