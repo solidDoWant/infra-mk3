@@ -21,6 +21,9 @@ spec:
   values:
     # If the operator fails, then instance failover will also fail.
     replicaCount: 2
+    podDisruptionBudget:
+      enabled: true
+      minAvailable: 1
     nameOverride: *app_name
     fullnameOverride: *app_name
     # Also the instance-manager image in every Cluster pod (OPERATOR_IMAGE_NAME)
