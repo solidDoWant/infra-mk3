@@ -48,8 +48,8 @@ spec:
           resources, high network latency, or disruptions by other components and
           should be investigated.'
         summary: etcd cluster has high number of leader changes.
-      expr: increase((max(etcd_server_leader_changes_seen_total{job=~".*etcd.*"})
-        without(instance) or (0 * absent(etcd_server_leader_changes_seen_total{job=~".*etcd.*"})))[15m:1m])
+      expr: max(increase(etcd_server_leader_changes_seen_total{job=~".*etcd.*"}[15m])
+        or (0 * absent(etcd_server_leader_changes_seen_total{job=~".*etcd.*"}))) without(instance)
         >= 4
       for: 5m
       labels:
