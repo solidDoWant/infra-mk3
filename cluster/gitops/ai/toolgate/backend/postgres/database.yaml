@@ -16,6 +16,12 @@ spec:
   owner: toolgate
   cluster:
     name: toolgate-postgres
+  # CloudNativePG 1.31+ revokes CONNECT from PUBLIC when it creates a
+  # database, so neither split role could connect after a fresh bootstrap.
+  permissions:
+    connect:
+      - name: toolgate_migrator
+      - name: toolgate_app
   extensions:
     - name: vector
       ensure: present

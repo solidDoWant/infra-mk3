@@ -8,6 +8,14 @@ spec:
   owner: insurgency
   cluster:
     name: insurgency-postgres
+  # CloudNativePG 1.31+ revokes CONNECT from PUBLIC on the databases it creates,
+  # so every role but the owner needs it granted.
+  permissions:
+    connect:
+      - name: insurgency-test
+      - name: stats-api
+      - name: discord-bot
+      - name: mapgen-reader
   schemas:
     # The test server's copy of this database, independent of public in both content and
     # structure. Starts empty. See docs/insurgency-second-server.md.

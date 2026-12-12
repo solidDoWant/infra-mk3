@@ -1,0 +1,18 @@
+---
+# Adopts the initdb-created `vault-sync` database only to grant CONNECT.
+# CloudNativePG 1.31+ revokes CONNECT from PUBLIC when it creates a database,
+# and pg_read_all_data doesn't include it, so the export role couldn't connect
+# after a fresh bootstrap. The default reclaim policy (retain) leaves the
+# database in place if this resource is deleted.
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: vault-sync
+spec:
+  name: vault-sync
+  owner: vault-sync
+  cluster:
+    name: vault-sync-postgres
+  permissions:
+    connect:
+      - name: vault-sync-export
