@@ -599,6 +599,15 @@ spec:
               metricRelabelConfigs:
                 - action: labeldrop
                   regex: (uid|container_id|image_id)
+                # Tekton pods each carry several init containers, and the ci-*
+                # namespaces run ~1,600 pods/day: ~70k new series/day that are
+                # almost never queried. kube-state-metrics can only deny a metric
+                # everywhere or a namespace entirely, so this is dropped at scrape.
+                - action: drop
+                  source_labels:
+                    - __name__
+                    - namespace
+                  regex: kube_pod_init_container_.+;ci-.+
                 # In-repo charts (GitRepository source) get chartVersion
                 # `<version>+<commit>`, so every push minted a new series per
                 # HelmRelease. Strip the build metadata.
