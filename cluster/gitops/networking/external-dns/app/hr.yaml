@@ -9,17 +9,16 @@ spec:
     kind: OCIRepository
     spec:
       interval: 1h
-      # Stop-gap mirror, pruned 6 months after upstream publishes an OCI chart.
-      # Switch to the official chart once https://github.com/kubernetes-sigs/external-dns/issues/4630 lands.
-      url: oci://ghcr.io/home-operations/charts-mirror/external-dns
+      url: oci://registry.k8s.io/external-dns/charts/external-dns
       ref:
         tag: 1.24.0
-        digest: sha256:5485987599c2f007d914dab0ecc638cf8615ce68833c377fffdf068ddfbf13b6
+        digest: sha256:1273036048cd516dfd077a27b653c15c28aba69b676ec3b081e00be90abec8a5
       verify:
         provider: cosign
+        # Signed keyless by Kubernetes release engineering (krel).
         matchOIDCIdentity:
-          - issuer: ^https://token\.actions\.githubusercontent\.com$
-            subject: ^https://github\.com/home-operations/charts-mirror/\.github/workflows/app-builder\.yaml@refs/.+$
+          - issuer: ^https://accounts\.google\.com$
+            subject: ^krel-trust@k8s-releng-prod\.iam\.gserviceaccount\.com$
   values:
     image:
       repository: registry.k8s.io/external-dns/external-dns
