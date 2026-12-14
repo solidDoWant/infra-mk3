@@ -86,19 +86,69 @@ hubble:
     # Pulled from https://github.com/JJGadgets/Biohazard/blob/c096b4d4be79d892de9f24588cecc852f42207b5/kube/deploy/core/_networking/cilium/app/hr.yaml#L77-L84
     # with some changes. Record basically everything (this is overkill, but so is home infra so why not).
     # No source_pod/destination_pod: pod names churn series on every rollout and
-    # nothing aggregates below workload. flow/tcp are namespace-only (dashboards never
+    # nothing aggregates below workload. flow is namespace-only (dashboards never
     # group by workload). Per-pod detail is in the hubble flow log.
-    enabled:
-      # TODO maybe set ignoreAAAA, as AAAA records are refused by coredns
-      - dns:labelsContext=source_workload,source_namespace,destination_workload,destination_namespace,traffic_direction
-      # - dns:query;labelsContext=source_workload,source_namespace,destination_workload,destination_namespace,traffic_direction
-      - drop:labelsContext=source_workload,source_namespace,destination_workload,destination_namespace,traffic_direction
-      - flow:labelsContext=source_namespace,destination_namespace,traffic_direction
-      - flows-to-world:any-drop;port;labelsContext=source_workload,source_namespace,destination_workload,destination_namespace,traffic_direction
-      - httpV2:labelsContext=source_workload,source_namespace,destination_workload,destination_namespace,traffic_direction
-      - icmp:labelsContext=source_workload,source_namespace,destination_workload,destination_namespace,traffic_direction
-      - port-distribution:labelsContext=source_workload,source_namespace,destination_workload,destination_namespace,traffic_direction
-      - tcp:labelsContext=source_namespace,destination_namespace,traffic_direction
+    # httpV2, icmp, port-distribution and tcp are off: never queried, and
+    # port-distribution alone was the largest hubble metric.
+    enabled: []
+    # Dynamic rather than `enabled` because only the dynamic config takes flow
+    # filters, and it reloads without an agent restart.
+    dynamic:
+      enabled: true
+      config:
+        createConfigMap: true
+        content:
+          # TODO maybe set ignoreAAAA, as AAAA records are refused by coredns
+          - name: dns
+            contextOptions:
+              - &workload_labels_context
+                name: labelsContext
+                values:
+                  - source_workload
+                  - source_namespace
+                  - destination_workload
+                  - destination_namespace
+                  - traffic_direction
+            excludeFilters: &short_lived_workloads
+              # Hubble never deletes a series once its workload is gone. These
+              # create a new workload name (Job) or namespace on every run, which
+              # grew the scrape to ~34 MB/node over two weeks. Their drops are
+              # still in the hubble flow log.
+              - source_label: &short_lived_workload_selectors
+                  # renovate-operator: one Job per run, no CronJob owner
+                  - k8s:renovate-operator.mogenius.com/renovatejob
+                  # mapgen KEDA ScaledJob workers
+                  - k8s:io.kubernetes.pod.namespace=insurgency-mapgen,k8s:app.kubernetes.io/controller=worker
+                  - &toolgate_namespace_selector k8s:io.cilium.k8s.namespace.labels.app.kubernetes.io/managed-by=toolgate
+              - destination_label: *short_lived_workload_selectors
+          - name: drop
+            contextOptions:
+              - *workload_labels_context
+            excludeFilters: *short_lived_workloads
+          - name: flow
+            contextOptions:
+              - name: labelsContext
+                values:
+                  - source_namespace
+                  - destination_namespace
+                  - traffic_direction
+            # Namespace labels only, so only the per-session toolgate namespaces
+            # add series here.
+            excludeFilters:
+              - source_label:
+                  - *toolgate_namespace_selector
+              - destination_label:
+                  - *toolgate_namespace_selector
+          - name: flows-to-world
+            contextOptions:
+              - name: any-drop
+                values:
+                  - ""
+              - name: port
+                values:
+                  - ""
+              - *workload_labels_context
+            excludeFilters: *short_lived_workloads
   relay:
     enabled: true
     replicas: 2
