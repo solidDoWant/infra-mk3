@@ -3,7 +3,7 @@
 # each run's dind: it clones nothing and builds nothing of its own; it builds
 # the project's CI image from the project's flake.nix and runs the project's
 # stages (ci.yaml) in it.
-FROM ghcr.io/nixos/nix:2.36.0@sha256:746280551ddc1c72177d1a597c05eacac86dfaa18d5d649bf86411278bcd5470
+FROM ghcr.io/nixos/nix:2.36.1@sha256:c6d705b3a31501522d4492c4c136d785618a593ea0f30a6be1cbf3e5d8e0fc90
 ENV NIX_CONFIG="experimental-features = nix-command flakes"
 COPY flake.nix flake.lock /build/
 # The flake refuses a path source, so it goes into a throwaway git repository.
