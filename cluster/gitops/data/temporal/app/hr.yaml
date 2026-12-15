@@ -417,7 +417,22 @@ spec:
 
     web:
       enabled: true
-      replicaCount: 2
+      # Scaled between 0 and 1 by KEDA (scaled-object.yaml): the HTTPRoute
+      # sends users through the KEDA HTTP add-on interceptor, which wakes the
+      # UI on the first request. null leaves `replicas` out of the Deployment
+      # so upgrades don't reset it; the label has drift detection ignore it.
+      replicaCount: null
+      deploymentLabels:
+        patches.flux.home.arpa/deployment.ignore-replicas: "true"
+      podLabels:
+        # Admits the KEDA HTTP add-on interceptor (netpol.yaml).
+        endpoints.netpols.home.arpa/scale-from-zero-backend: "true"
+      # Checked every second so a pod woken from zero turns Ready as soon as
+      # it can serve: the interceptor holds the first request until then. The
+      # chart waits 10s and then checks every 10s.
+      readinessProbe:
+        initialDelaySeconds: 1
+        periodSeconds: 1
       image:
         repository: mirror.gcr.io/temporalio/ui
         tag: 2.60.1@sha256:f062bec6eee6cda24a485ebeb36ae89f0927370f92b4c9df84b3c15be9fc338e
@@ -468,6 +483,8 @@ spec:
           memory: 128Mi
         limits:
           memory: 128Mi
+      # Blocks eviction of the awake replica; with zero replicas there is
+      # nothing to protect.
       podDisruptionBudget:
         minAvailable: 1
 
