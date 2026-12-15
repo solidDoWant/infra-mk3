@@ -9,6 +9,10 @@ metadata:
 spec:
   gatewayClassName: internal-gateways
   infrastructure:
+    labels:
+      # HTTPRoutes for scale-to-zero apps point at the KEDA HTTP add-on
+      # interceptor, whose netpol admits this label.
+      endpoints.netpols.home.arpa/scale-from-zero-client: "true"
     annotations:
       # No HTTP proxy sits in front of this gateway — intranet clients route
       # straight here with their source IP preserved — so trust zero XFF hops:

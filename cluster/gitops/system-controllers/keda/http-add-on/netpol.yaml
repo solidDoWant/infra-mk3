@@ -111,17 +111,8 @@ specs:
                 values:
                   - "true"
     ingress:
-      # User traffic for routes whose HTTPRoute points at the interceptor.
-      - fromEndpoints:
-          - matchLabels:
-              io.kubernetes.pod.namespace: networking
-              app.kubernetes.io/name: ingress-gateways
-              gateway.networking.k8s.io/gateway-name: internal-gateway
-        toPorts: &proxy_port
-          - ports:
-              - port: "8080"
-                protocol: TCP
-      # In-cluster callers of scaled backends, from any namespace.
+      # Callers of scaled backends, from any namespace: the internal gateway
+      # (HTTPRoutes that point at the interceptor) and in-cluster clients.
       - fromEndpoints:
           - matchExpressions:
               - key: io.kubernetes.pod.namespace
@@ -130,7 +121,10 @@ specs:
                 operator: In
                 values:
                   - "true"
-        toPorts: *proxy_port
+        toPorts:
+          - ports:
+              - port: "8080"
+                protocol: TCP
       # The scaler polls the admin API for request counts.
       - fromEndpoints:
           - matchLabels:

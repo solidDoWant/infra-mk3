@@ -32,10 +32,9 @@ spec:
           - issuer: ^https://token\.actions\.githubusercontent\.com$
             subject: ^https://github\.com/home-operations/charts-mirror/\.github/workflows/app-builder\.yaml@refs/.+$
   values:
-    # The chart ships the InterceptorRoute CRD as a template, so upgrades
-    # update it.
+    # CRDs are deployed in a separate Flux Kustomization (keda-crds).
     crds:
-      install: true
+      install: false
 
     # images.tag is left unset so the operator, scaler and interceptor images
     # follow the chart's appVersion: one tag covers all three, so they can't
