@@ -23,7 +23,15 @@ spec:
     controllers:
       # Serves the public game server's stats (the public schema) under /main.
       main:
-        replicas: 2
+        # Scaled between 0 and 1 by KEDA (scaled-object.yaml): callers reach it
+        # through the KEDA HTTP add-on interceptor, which wakes it on the first
+        # request. null leaves `replicas` out of the Deployment so upgrades
+        # don't reset it; the label has drift detection ignore it.
+        replicas: null
+        labels: &scaled_controller_labels
+          patches.flux.home.arpa/deployment.ignore-replicas: "true"
+        # Blocks eviction of the awake pod; with zero replicas there is
+        # nothing to protect.
         podDisruptionBudget:
           minAvailable: 1
         strategy: RollingUpdate
@@ -66,6 +74,12 @@ spec:
                 enabled: true
                 type: HTTP
                 path: /readyz
+                # Checked every second so a pod woken from zero turns Ready
+                # as soon as it can answer: the interceptor holds the first
+                # request until then, and the Discord bot gives up on a
+                # stats-api call after 10s.
+                spec:
+                  periodSeconds: 1
               liveness:
                 enabled: true
                 type: HTTP
@@ -91,7 +105,9 @@ spec:
             # container GC fails "cannot delete running task" forever.
             k8tz.io/inject: "false"
           labels:
-            endpoints.netpols.home.arpa/external-ingress-enabled: "true"
+            # Admits the KEDA HTTP add-on interceptor (netpol.yaml), which
+            # every caller now goes through.
+            endpoints.netpols.home.arpa/scale-from-zero-backend: "true"
           # Harbor project tug2 is private. tug2-pull-credentials-dockerconfig is the
           # kubernetes.io/dockerconfigjson secret derived from tug2-pull-credentials by
           # the Kyverno policy in pull-credentials-policy.yaml.
@@ -99,7 +115,9 @@ spec:
             - name: tug2-pull-credentials-dockerconfig
       # Serves the test game server's stats (the insurgency-test schema) under /test.
       test:
-        replicas: 2
+        # Scaled between 0 and 1 by KEDA, like main.
+        replicas: null
+        labels: *scaled_controller_labels
         podDisruptionBudget:
           minAvailable: 1
         strategy: RollingUpdate
@@ -240,21 +258,23 @@ spec:
         # Only the two base paths reach the app, so the root-level kubelet-only health
         # endpoints (/readyz, /livez) get the gateway's 404. The prefix is forwarded
         # intact: the app expects it.
+        # /main and /test go through the KEDA HTTP add-on interceptor, which
+        # wakes the matching instance from zero and holds the request until it
+        # is ready (interceptor-route.yaml).
         rules:
           - matches:
               - path:
                   type: PathPrefix
                   value: /main
-            backendRefs:
-              - identifier: main
-                port: *web_port
+            backendRefs: &interceptor_backend
+              - name: keda-add-ons-http-interceptor-proxy
+                namespace: system-controllers
+                port: 8080
           - matches:
               - path:
                   type: PathPrefix
                   value: /test
-            backendRefs:
-              - identifier: test
-                port: *web_port
+            backendRefs: *interceptor_backend
           # The API used to be served at the root. Redirect the old paths to /main so
           # existing clients and links keep working.
           - matches:

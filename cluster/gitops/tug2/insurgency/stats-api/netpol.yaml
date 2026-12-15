@@ -42,22 +42,14 @@ specs:
           - ports:
               - port: "8080"
                 protocol: TCP
-      # API traffic from the gateways
+      # API traffic, all through the KEDA HTTP add-on interceptor, which
+      # scales the instance up from zero first (interceptor-route.yaml): the
+      # gateways' HTTPRoute and the Discord bot's stats lookups both point at
+      # it.
       - fromEndpoints:
           - matchLabels:
-              io.kubernetes.pod.namespace: networking
-              app.kubernetes.io/name: ingress-gateways
-              gateway.networking.k8s.io/gateway-name: internal-gateway
-          - matchLabels:
-              io.kubernetes.pod.namespace: networking
-              app.kubernetes.io/name: ingress-gateways
-              gateway.networking.k8s.io/gateway-name: external-gateway
-        toPorts: *api_port
-      # Stats lookups from the Discord bot
-      - fromEndpoints:
-          - matchLabels:
-              app.kubernetes.io/name: discord-bot
-              app.kubernetes.io/instance: discord-bot
+              io.kubernetes.pod.namespace: system-controllers
+              endpoints.netpols.home.arpa/scale-from-zero-proxy: "true"
         toPorts: *api_port
       # Prometheus metrics scraping
       - fromEndpoints:
@@ -88,5 +80,5 @@ specs:
           - ports:
               - port: "5432"
                 protocol: TCP
-    # Same as stats-api: probes, both gateways, metrics scraping
+    # Same as stats-api-main: probes, the interceptor, metrics scraping
     ingress: *ingress

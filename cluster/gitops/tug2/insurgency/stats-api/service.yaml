@@ -1,0 +1,19 @@
+---
+# Give in-cluster callers (the Discord bot) host names the interceptor can
+# route on: the interceptor matches requests by Host, and these names resolve
+# to it. Port 8080 is the interceptor proxy's port, which is also the API's.
+apiVersion: v1
+kind: Service
+metadata:
+  name: stats-api-main-on-demand
+spec:
+  type: ExternalName
+  externalName: keda-add-ons-http-interceptor-proxy.system-controllers.svc.cluster.local
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: stats-api-test-on-demand
+spec:
+  type: ExternalName
+  externalName: keda-add-ons-http-interceptor-proxy.system-controllers.svc.cluster.local

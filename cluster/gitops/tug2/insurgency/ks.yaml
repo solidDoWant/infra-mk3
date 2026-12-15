@@ -69,6 +69,8 @@ spec:
     name: infra-mk3
   wait: true
   dependsOn:
+    # InterceptorRoute CRD and the interceptor that fronts both instances
+    - name: keda-http-add-on
     # Provides the ro pooler, the stats-api client cert + managed role, and the
     # pooler-ingress network policy.
     - name: tug2-insurgency-backend

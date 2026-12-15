@@ -9,6 +9,15 @@ metadata:
 spec:
   gatewayClassName: external-gateways
   infrastructure:
+    # Istio puts these on the generated Deployment and pods. Once any are set
+    # here it stops copying the Gateway's own metadata.labels, so the two
+    # labels netpols select the gateway pods by are repeated here.
+    labels:
+      app.kubernetes.io/name: ingress-gateways
+      app.kubernetes.io/component: internal
+      # HTTPRoutes for scale-to-zero apps point at the KEDA HTTP add-on
+      # interceptor, whose netpol admits this label.
+      endpoints.netpols.home.arpa/scale-from-zero-client: "true"
     annotations:
       # Cloudflare is the single trusted HTTP proxy in front of this gateway, so
       # trust one XFF hop. Envoy then resolves the real client IP
