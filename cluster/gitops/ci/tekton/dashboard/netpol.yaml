@@ -32,12 +32,13 @@ specs:
               - port: "6443"
                 protocol: TCP
     ingress:
-      # Web UI via the internal gateway (behind Authentik forward-auth)
+      # Web UI through the KEDA HTTP add-on interceptor (the HTTPRoute's
+      # backend, behind Authentik forward-auth at the gateway), which scales
+      # the Dashboard up from zero first.
       - fromEndpoints:
           - matchLabels:
-              io.kubernetes.pod.namespace: networking
-              app.kubernetes.io/name: ingress-gateways
-              gateway.networking.k8s.io/gateway-name: internal-gateway
+              io.kubernetes.pod.namespace: system-controllers
+              endpoints.netpols.home.arpa/scale-from-zero-proxy: "true"
         toPorts: &port
           - ports:
               - port: "9097"
