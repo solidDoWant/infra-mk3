@@ -77,18 +77,24 @@ spec:
                   httpGet:
                     path: /healthz
                     port: *container_port
+                  # Checked often so a pod woken from zero turns Ready soon
+                  # after it can answer; /healthz is a cheap local check.
+                  periodSeconds: 2
                   timeoutSeconds: 5
               startup:
                 # First-time OpenArc model load is 6–8 min (see openarc/subtitles/hr.yaml
-                # timeout). 60 * 10s = 10 min before the pod is killed.
+                # timeout). 300 * 2s = 10 min before the pod is killed. Checked
+                # every 2s so a pod woken from zero isn't held back by the
+                # probe interval.
                 enabled: true
                 custom: true
                 spec:
                   httpGet:
                     path: /status
                     port: *container_port
+                  periodSeconds: 2
                   timeoutSeconds: 5
-                  failureThreshold: 60
+                  failureThreshold: 300
             securityContext:
               readOnlyRootFilesystem: true
               allowPrivilegeEscalation: false
