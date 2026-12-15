@@ -17,18 +17,15 @@ specs:
     # cluster it does route to is 127.0.0.1 -- loopback never leaves the pod's network
     # namespace and is not subject to policy.
     ingress:
-      # Content requests from the gateways. Public traffic arrives via
-      # Cloudflare -> external-gateway; intranet clients resolve the same hostname to
-      # the internal gateway.
+      # Content requests, through the KEDA HTTP add-on interceptor, which scales
+      # the pod up from zero first (interceptor-route.yaml). Public traffic arrives
+      # via Cloudflare -> external-gateway; intranet clients resolve the same
+      # hostname to the internal gateway. Both gateways' HTTPRoute points at the
+      # interceptor.
       - fromEndpoints:
           - matchLabels:
-              io.kubernetes.pod.namespace: networking
-              app.kubernetes.io/name: ingress-gateways
-              gateway.networking.k8s.io/gateway-name: internal-gateway
-          - matchLabels:
-              io.kubernetes.pod.namespace: networking
-              app.kubernetes.io/name: ingress-gateways
-              gateway.networking.k8s.io/gateway-name: external-gateway
+              io.kubernetes.pod.namespace: system-controllers
+              endpoints.netpols.home.arpa/scale-from-zero-proxy: "true"
         toPorts:
           - ports:
               - port: "8080"

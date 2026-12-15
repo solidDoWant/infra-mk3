@@ -1,0 +1,26 @@
+---
+# Routes insurgency-fastdl.<domain> through the KEDA HTTP add-on interceptor
+# to the file server, holding requests while scaled-object.yaml brings it up
+# from zero. Both gateways forward the public hostname unchanged; nothing in
+# the cluster calls the Service directly.
+apiVersion: http.keda.sh/v1beta1
+kind: InterceptorRoute
+metadata:
+  name: insurgency-fastdl
+spec:
+  target:
+    service: insurgency-fastdl
+    portName: web
+  rules:
+    - hosts:
+        - insurgency-fastdl.${SECRET_PUBLIC_DOMAIN_NAME}
+  # Required by the API. Unused for scaling decisions here: the ScaledObject
+  # pins 1 replica, and any in-flight download keeps it active.
+  scalingMetric:
+    concurrency:
+      targetValue: 100
+  timeouts:
+    # A warm-node cold start is a kata VM boot plus Envoy's listeners: about
+    # 5s. Pulling the content image on a node that has dropped it takes
+    # longer. Cloudflare gives up on the origin after 100s anyway.
+    readiness: 90s
