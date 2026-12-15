@@ -110,6 +110,15 @@ spec:
         enabled: true
         minAvailable: 1
         maxUnavailable: ""
+      # A stopping interceptor stops taking new connections, then waits up to
+      # drainTimeout for in-flight requests to finish before cutting them.
+      # Long requests pass through it: bazarr-whisper-proxy's /asr answers
+      # only once a transcription is done, which has taken up to ~8.5 minutes.
+      # Rollouts and evictions take up to this long per pod as a result.
+      # terminationGracePeriodSeconds must cover shutdownDelay (5s) +
+      # drainTimeout.
+      drainTimeout: 10m
+      terminationGracePeriodSeconds: 630
       resources:
         requests:
           cpu: 10m
