@@ -41,6 +41,31 @@ spec:
           serviceMonitor:
             enabled: true
             interval: *scrape_interval
+      # KEDA scales hubble-ui between 0 and 1 (ui/scaled-object.yaml): users
+      # reach it through the KEDA HTTP add-on interceptor, which wakes it on
+      # the first request. The replica count is removed from the Deployment
+      # below so upgrades don't reset it.
+      ui:
+        # Has drift detection ignore the replica count.
+        labels:
+          patches.flux.home.arpa/deployment.ignore-replicas: "true"
+        podLabels:
+          # Admits the KEDA HTTP add-on interceptor (netpol.yaml).
+          endpoints.netpols.home.arpa/scale-from-zero-backend: "true"
+        # Sized from the 30-day peak working set (frontend 32Mi, backend
+        # 229Mi); reserved only while the UI is awake.
+        frontend:
+          resources:
+            requests:
+              memory: &ui_frontend_memory 64Mi
+            limits:
+              memory: *ui_frontend_memory
+        backend:
+          resources:
+            requests:
+              memory: &ui_backend_memory 384Mi
+            limits:
+              memory: *ui_backend_memory
     prometheus:
       serviceMonitor:
         enabled: true
@@ -55,3 +80,17 @@ spec:
         serviceMonitor:
           enabled: true
           interval: *scrape_interval
+  postRenderers:
+    - kustomize:
+        patches:
+          # KEDA owns hubble-ui's replica count (ui/scaled-object.yaml). The
+          # chart always renders `replicas`, and a Helm upgrade would set it
+          # back to 1 while the UI is scaled to zero.
+          - target:
+              group: apps
+              version: v1
+              kind: Deployment
+              name: hubble-ui
+            patch: |
+              - op: remove
+                path: /spec/replicas

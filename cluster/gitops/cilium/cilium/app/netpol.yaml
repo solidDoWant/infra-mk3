@@ -52,12 +52,13 @@ specs:
           - ports:
               - port: http
                 protocol: TCP
-      # Gateway to webservice
+      # User traffic arrives through the KEDA HTTP add-on interceptor (the
+      # HTTPRoute's backend, ui/httproute.yaml), which scales hubble-ui up
+      # from zero first.
       - fromEndpoints:
           - matchLabels:
-              io.kubernetes.pod.namespace: networking
-              app.kubernetes.io/name: ingress-gateways
-              gateway.networking.k8s.io/gateway-name: internal-gateway
+              io.kubernetes.pod.namespace: system-controllers
+              endpoints.netpols.home.arpa/scale-from-zero-proxy: "true"
         toPorts:
           - ports:
               - port: http

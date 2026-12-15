@@ -1,0 +1,25 @@
+---
+# Routes hubble.<domain> through the KEDA HTTP add-on interceptor to the
+# hubble-ui Service, holding requests while scaled-object.yaml brings the UI
+# up from zero.
+apiVersion: http.keda.sh/v1beta1
+kind: InterceptorRoute
+metadata:
+  name: hubble-ui
+spec:
+  target:
+    service: hubble-ui
+    portName: http
+  rules:
+    - hosts:
+        - hubble.${SECRET_PUBLIC_DOMAIN_NAME}
+  # Required by the API. Unused for scaling decisions here: the ScaledObject
+  # pins 1 replica, and any in-flight request (including an open UI's flow
+  # stream) keeps it active.
+  scalingMetric:
+    concurrency:
+      targetValue: 100
+  timeouts:
+    # Cold start is pod scheduling plus nginx and the backend starting; about
+    # 6s when measured.
+    readiness: 2m

@@ -1,0 +1,21 @@
+---
+# Scales hubble-ui to zero after 5 minutes without requests, and back to one
+# replica on the next request (interceptor-route.yaml). min == max because
+# KEDA's metrics-apiserver is disabled: only the 0 <-> N step is available.
+# hubble-relay is not scaled: it also serves the Hubble CLI.
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: hubble-ui
+spec:
+  scaleTargetRef:
+    name: hubble-ui
+  idleReplicaCount: 0
+  minReplicaCount: 1
+  maxReplicaCount: 1
+  cooldownPeriod: 300
+  triggers:
+    - type: external-push
+      metadata:
+        scalerAddress: keda-add-ons-http-external-scaler.system-controllers.svc.cluster.local:9090
+        interceptorRoute: hubble-ui
