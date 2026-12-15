@@ -84,12 +84,13 @@ specs:
               - port: "9428"
                 protocol: TCP
     ingress:
-      # Internal gateway forwards user traffic to the SPA / JSON API port.
+      # User traffic to the SPA / JSON API port, through the KEDA HTTP add-on
+      # interceptor (the HTTPRoute's backend), which scales the UI up from
+      # zero first.
       - fromEndpoints:
           - matchLabels:
-              io.kubernetes.pod.namespace: networking
-              app.kubernetes.io/name: ingress-gateways
-              gateway.networking.k8s.io/gateway-name: internal-gateway
+              io.kubernetes.pod.namespace: system-controllers
+              endpoints.netpols.home.arpa/scale-from-zero-proxy: "true"
         toPorts:
           - ports:
               - port: "8080"

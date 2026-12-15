@@ -183,8 +183,19 @@ spec:
 
       controllers:
         main:
-          replicas: 2
+          # Scaled between 0 and 1 by KEDA (scaled-object.yaml): the HTTPRoute
+          # sends users through the KEDA HTTP add-on interceptor, which wakes
+          # the UI on the first request. null leaves `replicas` out of the
+          # Deployment so upgrades don't reset it; the label has drift
+          # detection ignore it.
+          replicas: null
+          labels:
+            patches.flux.home.arpa/deployment.ignore-replicas: "true"
+          # Blocks eviction of the awake replica; with zero replicas there is
+          # nothing to protect. `enabled` is explicit because the chart only
+          # enables its PDB when replicas > 1.
           podDisruptionBudget:
+            enabled: true
             minAvailable: 1
           serviceAccount:
             identifier: tape-archiver-web
@@ -201,6 +212,8 @@ spec:
               # Ingress allow into the openid-configuration-proxy (OIDC
               # discovery, token exchange, JWKS, userinfo).
               endpoints.netpols.home.arpa/oidc-querier: "true"
+              # Admits the KEDA HTTP add-on interceptor (netpol.yaml).
+              endpoints.netpols.home.arpa/scale-from-zero-backend: "true"
           # Native sidecar (initContainer with restartPolicy: Always) — k8s
           # blocks the web container until tbot has started, guaranteeing the
           # JWT exists before cmd/web's startup Temporal health check.
@@ -244,6 +257,14 @@ spec:
                 readiness:
                   <<: *probe
                   path: /readyz
+                  # Checked every second so a pod woken from zero turns Ready
+                  # as soon as tbot has its credential: the interceptor holds
+                  # the first request until then. 10 failures keep about the
+                  # old 30s of tolerance for short Teleport blips, which
+                  # briefly fail this check.
+                  spec:
+                    periodSeconds: 1
+                    failureThreshold: 10
               securityContext:
                 readOnlyRootFilesystem: true
                 allowPrivilegeEscalation: false
@@ -264,6 +285,16 @@ spec:
               # VICTORIAMETRICS_URL / VICTORIALOGS_URL env vars are rendered
               # by the chart from config.web.observability (0.0.5+) — no
               # direct env entries needed.
+              # Checked every second (the chart checks every 10s) so a pod
+              # woken from zero turns Ready as soon as its Temporal connection
+              # is healthy: the interceptor holds the first request until
+              # then. /readyz is a Temporal health check; 10 failures keep
+              # some tolerance for short Temporal blips.
+              probes:
+                readiness:
+                  spec:
+                    periodSeconds: 1
+                    failureThreshold: 10
               env:
                 # Skip grpc-go's TXT lookup at `_grpc_config.<target>`, which CoreDNS
                 # cannot serve — it NXDOMAINs and then walks the search list. No service

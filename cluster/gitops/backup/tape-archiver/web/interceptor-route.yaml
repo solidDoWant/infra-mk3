@@ -1,0 +1,25 @@
+---
+# Routes tape-archiver.<domain> through the KEDA HTTP add-on interceptor to
+# the tape-archiver-web Service, holding requests while scaled-object.yaml
+# brings the UI up from zero.
+apiVersion: http.keda.sh/v1beta1
+kind: InterceptorRoute
+metadata:
+  name: tape-archiver-web
+spec:
+  target:
+    service: tape-archiver-web
+    portName: http
+  rules:
+    - hosts:
+        - tape-archiver.${SECRET_PUBLIC_DOMAIN_NAME}
+  # Required by the API. Unused for scaling decisions here: the ScaledObject
+  # pins 1 replica, and any in-flight request (including an open run page's
+  # event stream) keeps it active.
+  scalingMetric:
+    concurrency:
+      targetValue: 100
+  timeouts:
+    # Cold start is pod scheduling, tbot joining Teleport and the Temporal
+    # health check.
+    readiness: 2m
