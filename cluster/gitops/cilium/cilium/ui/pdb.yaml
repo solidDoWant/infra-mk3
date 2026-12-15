@@ -1,0 +1,12 @@
+---
+# Blocks eviction of the awake replica; with zero replicas it has nothing to
+# protect. The chart's own PDB is off (helm-bootstrap-values.yaml).
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: hubble-ui
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      k8s-app: hubble-ui
