@@ -1,0 +1,37 @@
+---
+# Scales machine-learning (its 3Gi reservation and Arc GPU claim) to zero
+# about 2 minutes after the last work, and back to one replica on demand
+# (about 30s to Ready; models load on first use either way, as immich unloads
+# them after 5 idle minutes). min == max because KEDA's metrics-apiserver is
+# disabled: only the 0 <-> N step is available. Either trigger keeps it
+# awake; KEDA checks them every 30s, so the HTTP trigger only counts a
+# request that is in flight at a check, and the queue trigger does most of
+# the keeping awake.
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: immich-machine-learning
+spec:
+  scaleTargetRef:
+    name: immich-machine-learning
+  idleReplicaCount: 0
+  minReplicaCount: 1
+  maxReplicaCount: 1
+  cooldownPeriod: 120
+  triggers:
+    # Inference requests through the interceptor (interceptor-route.yaml).
+    # Wakes machine-learning on the first request.
+    - type: external-push
+      metadata:
+        scalerAddress: keda-add-ons-http-external-scaler.system-controllers.svc.cluster.local:9090
+        interceptorRoute: immich-machine-learning
+    # Jobs running in the queues that call machine-learning. Bridges the gaps
+    # between a batch's requests, so a library scan or upload burst doesn't
+    # wait out the cooldown between jobs. The KEDA operator queries
+    # VictoriaMetrics (its time-series-querier label).
+    - type: prometheus
+      metadata:
+        serverAddress: http://vmclusterlb-victoria-metrics-k8s-stack.monitoring.svc.cluster.local:8427/select/0/prometheus
+        query: sum({__name__=~"immich_queues_(smart_search|face_detection|ocr)_active", namespace="productivity"})
+        threshold: "1"
+        activationThreshold: "0"

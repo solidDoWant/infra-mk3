@@ -46,16 +46,16 @@ specs:
           - ports:
               - port: "6379"
                 protocol: TCP
-      # Machine learning inference
+      # Machine learning inference, through the KEDA HTTP add-on interceptor
+      # (IMMICH_MACHINE_LEARNING_URL), which scales it up from zero first.
       - &to_machine_learning
         toEndpoints:
           - matchLabels:
-              app.kubernetes.io/name: immich
-              app.kubernetes.io/instance: immich
-              app.kubernetes.io/controller: machine-learning
+              io.kubernetes.pod.namespace: system-controllers
+              endpoints.netpols.home.arpa/scale-from-zero-proxy: "true"
         toPorts:
           - ports:
-              - port: "3003"
+              - port: "8080"
                 protocol: TCP
       # OIDC back-channel (api worker only): the openid-configuration-proxy is
       # the canonical in-cluster OIDC origin — discovery, token exchange,
@@ -160,13 +160,12 @@ specs:
           - ports:
               - port: "3003"
                 protocol: TCP
-      # Inference requests from the server + microservices workers
+      # Inference requests from the server + microservices workers, proxied
+      # by the KEDA HTTP add-on interceptor (interceptor-route.yaml).
       - fromEndpoints:
-          - *server_selector
           - matchLabels:
-              app.kubernetes.io/name: immich
-              app.kubernetes.io/instance: immich
-              app.kubernetes.io/controller: microservices
+              io.kubernetes.pod.namespace: system-controllers
+              endpoints.netpols.home.arpa/scale-from-zero-proxy: "true"
         toPorts:
           - ports:
               - port: "3003"

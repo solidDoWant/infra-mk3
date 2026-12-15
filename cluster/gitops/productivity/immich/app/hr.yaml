@@ -74,7 +74,10 @@ spec:
                 REDIS_PORT: "6379"
                 REDIS_DBINDEX: "0"
                 IMMICH_MEDIA_LOCATION: /data
-                IMMICH_MACHINE_LEARNING_URL: http://immich-machine-learning.productivity.svc.cluster.local:3003
+                # Through the KEDA HTTP add-on interceptor, which scales
+                # machine-learning up from zero on the first request
+                # (interceptor-route.yaml). 8080 is the interceptor's port.
+                IMMICH_MACHINE_LEARNING_URL: http://immich-machine-learning-on-demand.productivity.svc.cluster.local:8080
                 IMMICH_TELEMETRY_INCLUDE: all
             probes:
               liveness: &server_probe
@@ -140,6 +143,8 @@ spec:
         pod:
           labels:
             endpoints.netpols.home.arpa/oidc-querier: "true"
+            # Calls machine-learning through the KEDA HTTP add-on interceptor.
+            endpoints.netpols.home.arpa/scale-from-zero-client: "true"
 
       # ---- Background job worker (jobs distributed via BullMQ over Redis) ----
       microservices:
@@ -194,6 +199,8 @@ spec:
         pod:
           labels:
             gpu.home.arpa/workload.transcode: arc-pro
+            # Calls machine-learning through the KEDA HTTP add-on interceptor.
+            endpoints.netpols.home.arpa/scale-from-zero-client: "true"
           resourceClaims:
             - name: gpu
               resourceClaimTemplateName: immich-microservices-transcode-gpu
@@ -219,13 +226,23 @@ spec:
 
       # ---- Machine learning (OpenVINO on Intel Arc Pro GPU) ----
       machine-learning:
-        replicas: 2
+        # Scaled between 0 and 1 by KEDA (scaled-object.yaml): the workers
+        # reach it through the KEDA HTTP add-on interceptor, which wakes it on
+        # the first request. null leaves `replicas` out of the Deployment so
+        # upgrades don't reset it; the label has drift detection ignore it.
+        replicas: null
+        labels:
+          patches.flux.home.arpa/deployment.ignore-replicas: "true"
         strategy: RollingUpdate
+        # Blocks eviction of the awake pod; with zero replicas there is
+        # nothing to protect.
         podDisruptionBudget:
           minAvailable: 1
         pod:
           labels:
             gpu.home.arpa/workload.compute: arc-pro
+            # Admits the KEDA HTTP add-on interceptor (netpol.yaml).
+            endpoints.netpols.home.arpa/scale-from-zero-backend: "true"
           resourceClaims:
             - name: gpu
               resourceClaimTemplateName: immich-machine-learning-gpu

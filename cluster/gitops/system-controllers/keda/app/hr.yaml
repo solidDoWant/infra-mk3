@@ -73,6 +73,9 @@ spec:
       # rule reusable instead of adding a keda-specific exception.
       keda:
         endpoints.netpols.home.arpa/temporal-frontend-client: "true"
+        # Prometheus triggers (e.g. immich machine-learning's queue activity)
+        # query VictoriaMetrics from the operator pod.
+        endpoints.netpols.home.arpa/time-series-querier: "true"
 
     webhooks:
       replicaCount: 2
