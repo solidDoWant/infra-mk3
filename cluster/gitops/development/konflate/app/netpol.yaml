@@ -1,0 +1,94 @@
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: konflate
+specs:
+  - description: konflate
+    endpointSelector:
+      matchLabels:
+        app.kubernetes.io/name: konflate
+    egress:
+      # DNS resolution
+      - toEndpoints:
+          - matchLabels:
+              io.kubernetes.pod.namespace: networking
+              endpoints.netpols.home.arpa/cluster-dns: "true"
+        toPorts:
+          - ports:
+              - port: "53"
+                protocol: UDP
+              - port: "53"
+                protocol: TCP
+            rules:
+              dns:
+                - matchPattern: "*"
+      # GitHub: the API (PR listing, App tokens, statuses and comments), git
+      # clones of the repo, author avatars, and the remote bases, release
+      # assets and chart tarballs that the repo's Kustomizations and Helm
+      # repositories point at.
+      - toFQDNs:
+          - matchName: api.github.com
+          - matchName: github.com
+          - matchName: codeload.github.com
+          - matchName: raw.githubusercontent.com
+          - matchName: objects.githubusercontent.com
+          - matchName: release-assets.githubusercontent.com
+          - matchName: avatars.githubusercontent.com
+        toPorts: &https
+          - ports:
+              - port: "443"
+                protocol: TCP
+      # Chart sources the repo's HelmReleases reference. A source missing
+      # here fails that HelmRelease's render, which konflate reports as a
+      # render error on the PR.
+      - toFQDNs:
+          # OCI charts: GHCR and where it serves blobs from
+          - matchName: ghcr.io
+          - matchName: pkg-containers.githubusercontent.com
+          # OCI charts: Quay and its blob CDN
+          - matchName: quay.io
+          - matchPattern: "*.quay.io"
+          # OCI charts: registry.k8s.io and the Artifact Registry mirrors it
+          # redirects blob downloads to
+          - matchName: registry.k8s.io
+          - matchPattern: "*.pkg.dev"
+          # HTTPS Helm repositories (flux-system/flux/sources/helm)
+          - matchName: bokysan.github.io
+          - matchName: charts.fairwinds.com
+          - matchName: charts.releases.teleport.dev
+          - matchName: go.temporal.io
+        toPorts: *https
+      # Charts hosted in Harbor (harbor.<domain>), through the internal
+      # gateway.
+      - toEndpoints:
+          - matchLabels:
+              io.kubernetes.pod.namespace: networking
+              app.kubernetes.io/name: ingress-gateways
+              gateway.networking.k8s.io/gateway-name: internal-gateway
+        toPorts: *https
+    ingress:
+      # The UI (behind Authentik forward-auth at the internal gateway) and
+      # GitHub webhooks (through the external gateway), both through the KEDA
+      # HTTP add-on interceptor, which scales konflate up from zero first.
+      - fromEndpoints:
+          - matchLabels:
+              io.kubernetes.pod.namespace: system-controllers
+              endpoints.netpols.home.arpa/scale-from-zero-proxy: "true"
+        toPorts: &http
+          - ports:
+              - port: "8080"
+                protocol: TCP
+      # Kubelet health checks
+      - fromEntities:
+          - host
+        toPorts: *http
+      # Metrics
+      - fromEndpoints:
+          - matchLabels:
+              io.kubernetes.pod.namespace: monitoring
+              endpoints.netpols.home.arpa/metrics-scraper: "true"
+        toPorts:
+          - ports:
+              - port: "8081"
+                protocol: TCP

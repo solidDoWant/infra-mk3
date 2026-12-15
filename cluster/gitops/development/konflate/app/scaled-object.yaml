@@ -1,0 +1,37 @@
+---
+# Scales konflate (and its 2Gi reservation) to zero when idle, and back to one
+# replica on the next webhook delivery or UI visit (interceptor-route.yaml).
+# min == max because KEDA's metrics-apiserver is disabled: only the 0 <-> N
+# step is available.
+#
+# A webhook is answered in milliseconds and the render it queues runs for
+# minutes after, and konflate abandons in-progress renders on shutdown. So
+# the render queue keeps it up too: it scales down 5 minutes after the last
+# request and the last queued render, whichever is later.
+#
+# konflate doesn't poll while at zero. On waking it re-lists open PRs, which
+# picks up anything missed in the meantime.
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: konflate
+spec:
+  scaleTargetRef:
+    name: konflate
+  idleReplicaCount: 0
+  minReplicaCount: 1
+  maxReplicaCount: 1
+  cooldownPeriod: 300
+  triggers:
+    - type: external-push
+      metadata:
+        scalerAddress: keda-add-ons-http-external-scaler.system-controllers.svc.cluster.local:9090
+        interceptorRoute: konflate
+    # PRs queued or rendering. No series while scaled to zero, which counts
+    # as 0.
+    - type: prometheus
+      metadata:
+        serverAddress: http://vmclusterlb-victoria-metrics-k8s-stack.monitoring.svc.cluster.local:8427/select/0/prometheus
+        query: max(konflate_diff_queue_depth{namespace="development"})
+        threshold: "1"
+        activationThreshold: "0"

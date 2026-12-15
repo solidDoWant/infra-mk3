@@ -1,0 +1,34 @@
+---
+# konflate: renders the Flux repo at each open PR's base and head and shows
+# the resource-level diff, with warnings for risky changes:
+# https://github.com/home-operations/konflate
+#
+# Scaled to zero when idle by the KEDA HTTP add-on: a GitHub webhook or a
+# visit to the UI wakes it, and it stays up until its render queue is empty
+# (app/scaled-object.yaml).
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  namespace: flux-system
+  name: &app_name konflate
+spec:
+  targetNamespace: development
+  commonMetadata:
+    labels:
+      app.kubernetes.io/name: *app_name
+  interval: 5m
+  path: /cluster/gitops/development/konflate/app
+  prune: true
+  sourceRef:
+    kind: GitRepository
+    name: infra-mk3
+  wait: true
+  dependsOn:
+    # ServiceMonitor
+    - name: prometheus-crds
+    # HTTPRoutes
+    - name: gateway-crds
+    # InterceptorRoute CRD and the interceptor that fronts konflate
+    - name: keda-http-add-on
+    # Cache and state volume
+    - name: rook-ceph-cluster

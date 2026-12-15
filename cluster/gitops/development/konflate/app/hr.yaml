@@ -1,0 +1,116 @@
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: konflate
+spec:
+  interval: 1h
+  chart:
+    kind: OCIRepository
+    spec:
+      interval: 1h
+      url: oci://ghcr.io/home-operations/charts/konflate
+      ref:
+        tag: 0.7.2
+        digest: sha256:cc57d9dc0272428b99a14add1d70b77a3468732633359a2232cfd61efb555e68
+      verify:
+        provider: cosign
+        matchOIDCIdentity:
+          - issuer: ^https://token\.actions\.githubusercontent\.com$
+            subject: ^https://github\.com/home-operations/konflate/\.github/workflows/release\.yaml@refs/tags/.+$
+  values:
+    fullnameOverride: konflate
+    # The chart's default image is pinned by digest to the chart's release.
+
+    config:
+      repo: github://solidDoWant/infra-mk3
+      # Only PRs from these authors are listed and rendered; drafts wait until
+      # they're marked ready.
+      prFilterExpr: >-
+        pr.author in ["infra-mk3-renovate-operator[bot]", "solidDoWant", "ghgate[bot]"] && !pr.draft
+      # Explicit, though it's the default: fork PRs could point the render at
+      # arbitrary chart sources.
+      renderForkPrs: false
+      # One PR render at a time: renders take longer, but peak memory is one
+      # render's worth.
+      maxDiffConcurrency: 1
+      # Write-back through the GitHub App (konflate.sops.yaml) once a render
+      # finishes: a "Konflate" check run on the PR head (pass/fail with the
+      # report; needs the App's Checks: write, otherwise konflate falls back to
+      # a plain commit status), and one summary comment linking to the UI.
+      # Nothing is posted while a render is queued or running.
+      statusChecks: true
+      prComments: true
+      publicUrl: https://konflate.${SECRET_PUBLIC_DOMAIN_NAME}
+
+    secret:
+      # konflate.sops.yaml: the GitHub App's client ID and private key, and the
+      # webhook secret. The chart loads every key as an environment variable.
+      existingSecret: konflate
+
+    # Saved PR state and the chart/git cache, so a wake from zero only
+    # re-renders PRs that changed while it was down, and the merged-PR list
+    # survives.
+    persistence:
+      enabled: true
+      storageClass: ssd-replicated-3x
+      size: 5Gi
+
+    podLabels:
+      # Admits the KEDA HTTP add-on interceptor (netpol.yaml).
+      endpoints.netpols.home.arpa/scale-from-zero-backend: "true"
+
+    # konflate's /readyz always answers ok once the listener is up, which
+    # happens after the saved state has loaded. Checked every second so a pod
+    # woken from zero takes traffic as soon as it can.
+    readinessProbe:
+      httpGet:
+        path: /readyz
+        port: http
+      initialDelaySeconds: 1
+      periodSeconds: 1
+
+    # Memory request equal to the limit. Sized for a PR that re-renders most
+    # of the repo (upstream measured about 2Gi on a repo of about 180 apps).
+    # Reserved only while awake. GOMEMLIMIT follows the limit automatically.
+    resources:
+      requests:
+        cpu: 50m
+        memory: &memory 2Gi
+      limits:
+        memory: *memory
+
+    # Blocks eviction while awake (a render in progress); with zero replicas
+    # there is nothing to protect.
+    podDisruptionBudget:
+      enabled: true
+      minAvailable: 1
+
+    monitoring:
+      serviceMonitor:
+        enabled: true
+
+    # Replaced by netpol.yaml (a CiliumNetworkPolicy with FQDN-limited egress)
+    # and httproute.yaml (routes through the interceptor).
+    networkPolicy:
+      enabled: false
+    httpRoute:
+      enabled: false
+
+  postRenderers:
+    - kustomize:
+        patches:
+          # KEDA scales this Deployment between 0 and 1 (scaled-object.yaml).
+          # The chart always sets replicas; dropping it keeps upgrades from
+          # waking the pod, and the label has drift detection ignore it.
+          - target:
+              group: apps
+              version: v1
+              kind: Deployment
+              name: konflate
+            patch: |
+              - op: remove
+                path: /spec/replicas
+              - op: add
+                path: /metadata/labels/patches.flux.home.arpa~1deployment.ignore-replicas
+                value: "true"
