@@ -96,6 +96,9 @@ spec:
                 value: $(params.repo)
               - name: CI_REVISION
                 value: $(params.revision)
+              # The report reads the failed stages' logs from this run's ci pod.
+              - name: CI_PIPELINERUN
+                value: $(context.pipelineRun.name)
               # Pipelines-as-Code's link to this run on the Dashboard; Tekton
               # copies the PipelineRun's annotations to its pods.
               - name: DETAILS_URL
