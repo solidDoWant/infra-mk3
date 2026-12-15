@@ -36,20 +36,31 @@ spec:
       limits:
         cpu: null
         memory: *memory
-    # Keeps the last build across restarts, so the pod is ready immediately.
+    # Scaled to zero when idle (scaled-object.yaml), so every wake rebuilds
+    # the schemas from the cluster (about 3s) into an emptyDir. /readyz stays
+    # failing until that first build is in place, so the interceptor holds
+    # requests until the pod serves a fresh build. A persisted volume would
+    # serve the build from before the pod slept, missing CRDs added since,
+    # and add a Ceph RBD attach to every cold start.
     persistence:
-      enabled: true
-      storageClass: ssd-replicated-3x
-      size: 1Gi
+      enabled: false
     serve:
       enabled: true
+      # httproute.yaml routes through the KEDA HTTP add-on interceptor instead.
       httpRoute:
-        enabled: true
-        parentRefs:
-          - name: internal-gateway
-            namespace: networking
-        hostnames:
-          - kube-schemas.${SECRET_PUBLIC_DOMAIN_NAME}
+        enabled: false
+    podLabels:
+      # Scaled to zero when idle by the KEDA HTTP add-on (scaled-object.yaml);
+      # admits the interceptor in netpol.yaml.
+      endpoints.netpols.home.arpa/scale-from-zero-backend: "true"
+    # Faster cold starts: the interceptor holds the first request until the
+    # pod is Ready. The chart checks after 3s, then every 5s.
+    readinessProbe:
+      httpGet:
+        path: /readyz
+        port: health
+      initialDelaySeconds: 1
+      periodSeconds: 1
     metrics:
       podMonitor:
         enabled: true
@@ -69,3 +80,20 @@ spec:
           datasources:
             - inputName: DS_PROMETHEUS
               datasourceName: VictoriaMetrics
+  postRenderers:
+    - kustomize:
+        patches:
+          # KEDA scales this Deployment between 0 and 1 (scaled-object.yaml).
+          # The chart always sets replicas: 1; dropping it keeps upgrades from
+          # waking the pod, and the label has drift detection ignore it.
+          - target:
+              group: apps
+              version: v1
+              kind: Deployment
+              name: crd-schema-publisher
+            patch: |
+              - op: remove
+                path: /spec/replicas
+              - op: add
+                path: /metadata/labels/patches.flux.home.arpa~1deployment.ignore-replicas
+                value: "true"

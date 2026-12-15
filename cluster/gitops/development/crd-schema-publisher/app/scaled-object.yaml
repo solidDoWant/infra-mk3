@@ -1,0 +1,22 @@
+---
+# Scales the publisher to zero after 5 minutes without requests, and back to
+# one replica on the next request (interceptor-route.yaml). Only editors fetch
+# schemas, a few times a week. While at zero nothing tracks CRD changes; each
+# wake rebuilds from the cluster before serving. min == max because KEDA's
+# metrics-apiserver is disabled: only the 0 <-> N step is available.
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: crd-schema-publisher
+spec:
+  scaleTargetRef:
+    name: crd-schema-publisher
+  idleReplicaCount: 0
+  minReplicaCount: 1
+  maxReplicaCount: 1
+  cooldownPeriod: 300
+  triggers:
+    - type: external-push
+      metadata:
+        scalerAddress: keda-add-ons-http-external-scaler.system-controllers.svc.cluster.local:9090
+        interceptorRoute: crd-schema-publisher

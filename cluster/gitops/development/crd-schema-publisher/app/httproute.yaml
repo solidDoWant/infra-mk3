@@ -1,0 +1,25 @@
+---
+# Named apart from the chart's old HTTPRoute (crd-schema-publisher), which Helm
+# deletes when serve.httpRoute is turned off; reusing its name would have Helm
+# delete this route too until the next Kustomization reconcile.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: kube-schemas
+spec:
+  hostnames:
+    - kube-schemas.${SECRET_PUBLIC_DOMAIN_NAME}
+  parentRefs:
+    - name: internal-gateway
+      namespace: networking
+  rules:
+    # Through the KEDA HTTP add-on interceptor, which wakes the publisher from
+    # zero and holds the request until it is ready (interceptor-route.yaml).
+    - backendRefs:
+        - name: keda-add-ons-http-interceptor-proxy
+          namespace: system-controllers
+          port: 8080
+      matches:
+        - path:
+            type: PathPrefix
+            value: /

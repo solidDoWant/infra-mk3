@@ -8,7 +8,13 @@ spec:
     - name: crd-schema-publisher
       rules:
         - alert: CRDPublisherWatchdogStale
-          expr: time() - crdpublisher_watchdog_timestamp > 120
+          # Only while the pod runs: it is scaled to zero when idle
+          # (scaled-object.yaml), and the last heartbeat would otherwise go
+          # stale.
+          expr: |
+            (time() - crdpublisher_watchdog_timestamp > 120)
+            and on()
+            (kube_deployment_status_replicas_available{namespace="development", deployment="crd-schema-publisher"} > 0)
           for: 5m
           labels:
             severity: warning
