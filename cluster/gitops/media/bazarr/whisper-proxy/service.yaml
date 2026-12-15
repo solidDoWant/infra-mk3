@@ -1,0 +1,11 @@
+---
+# Gives in-cluster callers a host name the interceptor can route on: the
+# interceptor matches requests by Host, and this name resolves to it. Port
+# 8080 is the interceptor proxy's port, not the whisper proxy's.
+apiVersion: v1
+kind: Service
+metadata:
+  name: bazarr-whisper-proxy-on-demand
+spec:
+  type: ExternalName
+  externalName: keda-add-ons-http-interceptor-proxy.system-controllers.svc.cluster.local

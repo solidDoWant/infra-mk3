@@ -58,16 +58,17 @@ specs:
       # bazarr-whisper-proxy — adapts the whisper-asr-webservice API Bazarr
       # speaks to OpenArc's OpenAI-compatible /v1/audio/transcriptions API,
       # and handles forced alignment to recover cue timing. Bazarr's
-      # WhisperAI provider POSTs /asr and /detect-language here; the proxy
+      # WhisperAI provider POSTs /asr and /detect-language to it; the proxy
       # is the only thing in bazarr's data path that talks to openarc-subtitles.
+      # Reached through the KEDA HTTP add-on interceptor (whisperai.endpoint
+      # in init-scripts/init-config.sh), which scales the proxy up from zero.
       - toEndpoints:
           - matchLabels:
-              app.kubernetes.io/name: bazarr-whisper-proxy
-              app.kubernetes.io/controller: bazarr-whisper-proxy
-              app.kubernetes.io/instance: bazarr-whisper-proxy
+              io.kubernetes.pod.namespace: system-controllers
+              endpoints.netpols.home.arpa/scale-from-zero-proxy: "true"
         toPorts:
           - ports:
-              - port: "9000"
+              - port: "8080"
                 protocol: TCP
       # Lingarr — Bazarr's built-in Lingarr translator integration POSTs
       # to /api/Translate/... at config.translator.lingarr_url (set to

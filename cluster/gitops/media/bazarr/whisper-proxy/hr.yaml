@@ -22,6 +22,17 @@ spec:
   values:
     controllers:
       bazarr-whisper-proxy:
+        # Scaled between 0 and 1 by KEDA (scaled-object.yaml): bazarr reaches
+        # the proxy through the KEDA HTTP add-on interceptor, which wakes it on
+        # the first request. null leaves `replicas` out of the Deployment so
+        # upgrades don't reset it; the label has drift detection ignore it.
+        replicas: null
+        labels:
+          patches.flux.home.arpa/deployment.ignore-replicas: "true"
+        # Blocks eviction of the awake pod (a transcription in flight); with
+        # zero replicas there is nothing to protect.
+        podDisruptionBudget:
+          minAvailable: 1
         containers:
           app:
             image:
@@ -66,18 +77,24 @@ spec:
                   httpGet:
                     path: /healthz
                     port: *container_port
+                  # Checked often so a pod woken from zero turns Ready soon
+                  # after it can answer; /healthz is a cheap local check.
+                  periodSeconds: 2
                   timeoutSeconds: 5
               startup:
                 # First-time OpenArc model load is 6–8 min (see openarc/subtitles/hr.yaml
-                # timeout). 60 * 10s = 10 min before the pod is killed.
+                # timeout). 300 * 2s = 10 min before the pod is killed. Checked
+                # every 2s so a pod woken from zero isn't held back by the
+                # probe interval.
                 enabled: true
                 custom: true
                 spec:
                   httpGet:
                     path: /status
                     port: *container_port
+                  periodSeconds: 2
                   timeoutSeconds: 5
-                  failureThreshold: 60
+                  failureThreshold: 300
             securityContext:
               readOnlyRootFilesystem: true
               allowPrivilegeEscalation: false
@@ -102,6 +119,8 @@ spec:
         # off onnxruntime in 0.0.9), so the claim is load-bearing. Cannot use the
         # Ryzen iGPU -- OpenVINO's GPU plugin is Intel-only.
         gpu.home.arpa/workload.compute: arc-pro
+        # Admits the KEDA HTTP add-on interceptor (netpol.yaml).
+        endpoints.netpols.home.arpa/scale-from-zero-backend: "true"
       resourceClaims:
         - name: gpu
           resourceClaimTemplateName: whisper-proxy-gpu

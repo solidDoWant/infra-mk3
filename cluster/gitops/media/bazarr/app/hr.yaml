@@ -157,6 +157,9 @@ spec:
               liveness: *exportarr_probe
             securityContext: *container_security_context
     defaultPodOptions:
+      labels:
+        # Calls bazarr-whisper-proxy through the KEDA HTTP add-on interceptor.
+        endpoints.netpols.home.arpa/scale-from-zero-client: "true"
       securityContext:
         runAsNonRoot: true
         # home-operations/bazarr drops to USER nobody:nogroup (65534) in its

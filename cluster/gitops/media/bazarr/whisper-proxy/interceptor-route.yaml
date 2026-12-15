@@ -1,0 +1,32 @@
+---
+# Bazarr calls the proxy at bazarr-whisper-proxy-on-demand (service.yaml),
+# which resolves to the KEDA HTTP add-on interceptor. The interceptor routes
+# that host to the real Service, holding requests while scaled-object.yaml
+# brings the proxy up from zero.
+apiVersion: http.keda.sh/v1beta1
+kind: InterceptorRoute
+metadata:
+  name: bazarr-whisper-proxy
+spec:
+  target:
+    service: bazarr-whisper-proxy
+    portName: web
+  rules:
+    - hosts:
+        - bazarr-whisper-proxy-on-demand.media.svc.cluster.local
+        - bazarr-whisper-proxy-on-demand.media.svc
+        - bazarr-whisper-proxy-on-demand.media
+        - bazarr-whisper-proxy-on-demand
+  # Required by the API. Unused for scaling decisions here: the ScaledObject
+  # pins 1 replica, and any in-flight request keeps it active, which covers a
+  # whole /asr transcription.
+  scalingMetric:
+    concurrency:
+      targetValue: 100
+  timeouts:
+    # The proxy's startup probe waits on OpenArc's model and allows up to
+    # 10 minutes (hr.yaml).
+    readiness: 10m
+    # /asr only answers once the transcription is done; bazarr's own read
+    # timeout (whisperai.timeout, 3600s by default) is the real bound.
+    responseHeader: 0s
