@@ -46,6 +46,17 @@ specs:
           - ports:
               - port: "7233"
                 protocol: TCP
+      # VictoriaMetrics query balancer — `prometheus` triggers (e.g. immich
+      # machine-learning's queue activity). The time-series-querier pod label
+      # opens the supplier-side ingress.
+      - toEndpoints:
+          - matchLabels:
+              io.kubernetes.pod.namespace: monitoring
+              endpoints.netpols.home.arpa/time-series-supplier: "true"
+        toPorts:
+          - ports:
+              - port: "8427"
+                protocol: TCP
       # KEDA HTTP add-on external scaler (../http-add-on) — the operator
       # streams IsActive/GetMetrics over gRPC for `external-push` triggers.
       - toEndpoints:

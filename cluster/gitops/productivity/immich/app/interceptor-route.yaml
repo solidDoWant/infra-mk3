@@ -1,0 +1,45 @@
+---
+# The immich workers call machine-learning at immich-machine-learning-on-demand
+# (service.yaml), which resolves to the KEDA HTTP add-on interceptor. The
+# interceptor routes that host to the real Service, holding requests while
+# scaled-object.yaml brings machine-learning up from zero.
+apiVersion: http.keda.sh/v1beta1
+kind: InterceptorRoute
+metadata:
+  name: immich-machine-learning
+spec:
+  target:
+    service: immich-machine-learning
+    portName: http
+  rules:
+    - hosts:
+        - immich-machine-learning-on-demand.productivity.svc.cluster.local
+        - immich-machine-learning-on-demand.productivity.svc
+        - immich-machine-learning-on-demand.productivity
+        - immich-machine-learning-on-demand
+  # immich-server checks every ML URL with GET /ping every 30s
+  # (machineLearning.availabilityChecks), which would keep machine-learning
+  # awake forever. While it is scaled down, answer /ping here instead; static
+  # routes don't count toward scaling. When it is up, /ping is forwarded.
+  # immich only uses the result to order its ML URLs, and there is one.
+  staticRoutes:
+    - rules:
+        - paths:
+            - value: /ping
+      responseMode: WhenUnavailable
+      response:
+        statusCode: 200
+        body: pong
+        headers:
+          Content-Type: text/plain
+  # Required by the API. Unused for scaling decisions here: the ScaledObject
+  # pins 1 replica, and any in-flight request keeps it active.
+  scalingMetric:
+    concurrency:
+      targetValue: 100
+  timeouts:
+    # machine-learning's startup probe allows up to 10 minutes (hr.yaml).
+    readiness: 10m
+    # The first prediction after a cold start loads the model from the cache
+    # PVC (or downloads it, the first time) before answering.
+    responseHeader: 10m
