@@ -27,7 +27,15 @@ spec:
   values:
     controllers:
       dashboard:
-        replicas: 2
+        # Scaled between 0 and 1 by KEDA (scaled-object.yaml): the HTTPRoute
+        # sends users through the KEDA HTTP add-on interceptor, which wakes it
+        # on the first request. null leaves `replicas` out of the Deployment
+        # so upgrades don't reset it; the label has drift detection ignore it.
+        replicas: null
+        labels:
+          patches.flux.home.arpa/deployment.ignore-replicas: "true"
+        # Blocks eviction of the awake replica; with zero replicas there is
+        # nothing to protect.
         podDisruptionBudget:
           minAvailable: 1
         serviceAccount:
@@ -66,6 +74,10 @@ spec:
                   httpGet:
                     path: /readiness
                     port: *port
+                  # Checked every second so a pod woken from zero turns Ready
+                  # as soon as it can serve: the interceptor holds the first
+                  # request until then.
+                  periodSeconds: 1
               liveness:
                 enabled: true
                 custom: true
@@ -87,6 +99,9 @@ spec:
               limits:
                 memory: *memory
         pod:
+          labels:
+            # Admits the KEDA HTTP add-on interceptor (netpol.yaml).
+            endpoints.netpols.home.arpa/scale-from-zero-backend: "true"
           # It reads the Kubernetes API as ci-dashboard (see `rbac` below).
           automountServiceAccountToken: true
           securityContext:
@@ -173,9 +188,13 @@ spec:
           - name: internal-gateway
             namespace: networking
         rules:
+          # Through the KEDA HTTP add-on interceptor, which wakes the
+          # Dashboard from zero and holds the request until it is ready
+          # (interceptor-route.yaml). Forward-auth runs at the gateway first.
           - backendRefs:
-              - identifier: dashboard
-                port: *port
+              - name: keda-add-ons-http-interceptor-proxy
+                namespace: system-controllers
+                port: 8080
           # Send auth requests to the authentik outpost
           - backendRefs:
               - name: authentik-server

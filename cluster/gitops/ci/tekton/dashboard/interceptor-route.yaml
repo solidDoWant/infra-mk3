@@ -1,0 +1,24 @@
+---
+# Routes tekton.<domain> through the KEDA HTTP add-on interceptor to the
+# Dashboard Service, holding requests while scaled-object.yaml brings it up
+# from zero.
+apiVersion: http.keda.sh/v1beta1
+kind: InterceptorRoute
+metadata:
+  name: ci-dashboard
+spec:
+  target:
+    service: ci-dashboard
+    portName: http
+  rules:
+    - hosts:
+        - tekton.${SECRET_PUBLIC_DOMAIN_NAME}
+  # Required by the API. Unused for scaling decisions here: the ScaledObject
+  # pins 1 replica, and any in-flight request (including a streamed log)
+  # keeps it active.
+  scalingMetric:
+    concurrency:
+      targetValue: 100
+  timeouts:
+    # Cold start is pod scheduling plus a few seconds of startup.
+    readiness: 2m
