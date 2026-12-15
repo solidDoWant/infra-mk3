@@ -34,8 +34,11 @@ spec:
       # One PR render at a time: renders take longer, but peak memory is one
       # render's worth.
       maxDiffConcurrency: 1
-      # Write-back through the GitHub App (konflate.sops.yaml): a commit status
-      # on each PR's head and one summary comment that links back to the UI.
+      # Write-back through the GitHub App (konflate.sops.yaml) once a render
+      # finishes: a "Konflate" check run on the PR head (pass/fail with the
+      # report; needs the App's Checks: write, otherwise konflate falls back to
+      # a plain commit status), and one summary comment linking to the UI.
+      # Nothing is posted while a render is queued or running.
       statusChecks: true
       prComments: true
       publicUrl: https://konflate.${SECRET_PUBLIC_DOMAIN_NAME}
