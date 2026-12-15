@@ -1,0 +1,171 @@
+---
+# KEDA HTTP add-on: scales HTTP workloads to and from zero. An InterceptorRoute
+# maps a host (and optional paths) to a Service; the interceptor proxies those
+# requests, holding them while the backend scales up, and reports in-flight
+# counts to KEDA through the external scaler. Workloads opt in with their own
+# InterceptorRoute plus a ScaledObject using the `external-push` trigger.
+#
+# KEDA's metrics-apiserver stays disabled (see ../app/hr.yaml), so only the
+# 0 <-> N step works (the KEDA operator does it directly); HPA-driven 1 -> N
+# does not. Every ScaledObject here therefore pins minReplicaCount ==
+# maxReplicaCount, and the interceptor runs a fixed replica count instead of
+# the chart's self-scaling ScaledObject.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: keda-http-add-on
+spec:
+  interval: 1h
+  chart:
+    kind: OCIRepository
+    spec:
+      interval: 1h
+      # Stop-gap mirror, as for the KEDA chart (../app/hr.yaml): upstream
+      # publishes only an HTTPS chart repository.
+      url: oci://ghcr.io/home-operations/charts-mirror/keda-add-ons-http
+      ref:
+        tag: 0.16.0
+        digest: sha256:379a09cbb8654d3d9a68e8fbb311d016b6378fd6e33b28539e667a55f7e253bc
+      verify:
+        provider: cosign
+        matchOIDCIdentity:
+          - issuer: ^https://token\.actions\.githubusercontent\.com$
+            subject: ^https://github\.com/home-operations/charts-mirror/\.github/workflows/app-builder\.yaml@refs/.+$
+  values:
+    # CRDs are deployed in a separate Flux Kustomization (keda-crds).
+    crds:
+      install: false
+
+    # images.tag is left unset so the operator, scaler and interceptor images
+    # follow the chart's appVersion: one tag covers all three, so they can't
+    # carry per-image digests, and a chart bump moves them together.
+
+    logging:
+      operator:
+        format: json
+      scaler:
+        format: json
+      interceptor:
+        format: json
+
+    podSecurityContext:
+      # The images run as the distroless nonroot user.
+      runAsNonRoot: true
+      runAsUser: 65532
+      runAsGroup: 65532
+      fsGroup: 65532
+      supplementalGroups: []
+      seccompProfile:
+        type: RuntimeDefault
+
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop:
+          - ALL
+      privileged: false
+      readOnlyRootFilesystem: true
+
+    # Leader-elected: the second replica stands by.
+    operator:
+      replicas: 2
+      pullPolicy: IfNotPresent
+      # Plain HTTP metrics, scraped by vmagent like the other KEDA components.
+      metrics:
+        secure: false
+        auth: false
+      # No CPU limits, to allow bursting; memory limits pinned to requests per
+      # cluster convention. 2x the chart's 64Mi default until there is usage
+      # data to size from.
+      resources:
+        requests:
+          cpu: 10m
+          memory: &memory 128Mi
+        limits:
+          cpu: null
+          memory: *memory
+
+    # Answers KEDA's IsActive/GetMetrics calls from the interceptors' queue
+    # counts. Stateless; two replicas behind the external-scaler Service.
+    scaler:
+      replicas: 2
+      pullPolicy: IfNotPresent
+      resources:
+        requests:
+          cpu: 10m
+          memory: *memory
+        limits:
+          cpu: null
+          memory: *memory
+
+    interceptor:
+      pullPolicy: IfNotPresent
+      # Unused: the chart's interceptor ScaledObject is removed below and the
+      # replica count set there instead. Kept consistent for readability.
+      replicas:
+        min: 2
+        max: 2
+      # Disruption budget for the two fixed replicas.
+      pdb:
+        enabled: true
+        minAvailable: 1
+        maxUnavailable: ""
+      resources:
+        requests:
+          cpu: 10m
+          memory: *memory
+        limits:
+          cpu: null
+          memory: *memory
+
+  postRenderers:
+    - kustomize:
+        patches:
+          # Same priority as KEDA itself; the interceptor is in the request
+          # path of every scaled app. The 0.16.0 chart has no value for it.
+          - target:
+              group: apps
+              version: v1
+              kind: Deployment
+              labelSelector: app.kubernetes.io/part-of=keda-add-ons-http
+            patch: |
+              - op: add
+                path: /spec/template/spec/priorityClassName
+                value: system-cluster-critical
+          # The chart's interceptor ScaledObject drives an HPA, which needs
+          # KEDA's metrics-apiserver (disabled). Run a fixed pair instead.
+          - target:
+              group: keda.sh
+              version: v1alpha1
+              kind: ScaledObject
+              name: keda-add-ons-http-interceptor
+            patch: |
+              $patch: delete
+              apiVersion: keda.sh/v1alpha1
+              kind: ScaledObject
+              metadata:
+                name: keda-add-ons-http-interceptor
+          - target:
+              group: apps
+              version: v1
+              kind: Deployment
+              name: keda-add-ons-http-interceptor
+            patch: |
+              # The chart leaves replicas to its ScaledObject.
+              - op: add
+                path: /spec/replicas
+                value: 2
+              # Backends and callers select the interceptor by this role
+              # label in their netpols (docs/labels and annotations.md).
+              - op: add
+                path: /spec/template/metadata/labels/endpoints.netpols.home.arpa~1scale-from-zero-proxy
+                value: "true"
+              # The interceptor serves Prometheus metrics on 2223 (its
+              # OTEL_PROM_EXPORTER_PORT default) but the chart declares no
+              # port for it. Name it so the pod scrape can select it.
+              - op: add
+                path: /spec/template/spec/containers/0/ports/-
+                value:
+                  name: metrics
+                  containerPort: 2223
+                  protocol: TCP

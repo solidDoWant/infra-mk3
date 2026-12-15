@@ -1,0 +1,23 @@
+---
+# The chart only templates a PodDisruptionBudget for the interceptor.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: keda-add-ons-http-operator
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/part-of: keda-add-ons-http
+      app.kubernetes.io/component: operator
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: keda-add-ons-http-scaler
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/part-of: keda-add-ons-http
+      app.kubernetes.io/component: scaler

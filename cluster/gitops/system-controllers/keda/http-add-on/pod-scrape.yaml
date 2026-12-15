@@ -1,0 +1,16 @@
+---
+# All three components name their Prometheus port `metrics`: the operator
+# (8443, plain HTTP), the scaler (2223) and the interceptor (2223, port added
+# by the HelmRelease's post-renderer). A pod scrape covers each replica,
+# including the operator's standby.
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMPodScrape
+metadata:
+  name: keda-http-add-on
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/part-of: keda-add-ons-http
+  podMetricsEndpoints:
+    - port: metrics
+  jobLabel: app.kubernetes.io/component

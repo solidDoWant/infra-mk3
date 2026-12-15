@@ -1,0 +1,144 @@
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: keda-http-add-on
+specs:
+  - description: operator
+    endpointSelector:
+      matchLabels:
+        app.kubernetes.io/part-of: keda-add-ons-http
+        app.kubernetes.io/component: operator
+    egress:
+      # Watches InterceptorRoutes and updates their status; leader election.
+      - &to_apiserver
+        toEntities:
+          - kube-apiserver
+        toPorts:
+          - ports:
+              - port: "6443"
+                protocol: TCP
+    ingress:
+      # Liveness/readiness probes from kubelet on the host.
+      - fromEntities:
+          - host
+        toPorts:
+          - ports:
+              - port: "8081"
+                protocol: TCP
+      # Victoria Metrics agent scrapes /metrics.
+      - &from_monitoring
+        fromEndpoints:
+          - matchLabels:
+              io.kubernetes.pod.namespace: monitoring
+              endpoints.netpols.home.arpa/metrics-scraper: "true"
+        toPorts:
+          - ports:
+              - port: metrics
+                protocol: TCP
+
+  - description: scaler
+    endpointSelector:
+      matchLabels:
+        app.kubernetes.io/part-of: keda-add-ons-http
+        app.kubernetes.io/component: scaler
+    egress:
+      # Reads InterceptorRoutes and ScaledObjects, and the interceptor admin
+      # Service's endpoints to find the interceptor pods.
+      - *to_apiserver
+      - &to_dns_resolver
+        toEndpoints:
+          - matchLabels:
+              io.kubernetes.pod.namespace: networking
+              endpoints.netpols.home.arpa/cluster-dns: "true"
+        toPorts:
+          - ports:
+              - port: "53"
+                protocol: UDP
+              - port: "53"
+                protocol: TCP
+            rules:
+              dns:
+                - matchPattern: "*"
+      # Polls every interceptor's admin API for its per-route request counts.
+      - toEndpoints:
+          - matchLabels:
+              app.kubernetes.io/part-of: keda-add-ons-http
+              app.kubernetes.io/component: interceptor
+        toPorts:
+          - ports:
+              - port: "9090"
+                protocol: TCP
+    ingress:
+      # KEDA operator streams IsActive / GetMetrics over gRPC for every
+      # ScaledObject with an `external-push` trigger.
+      - fromEndpoints:
+          - matchLabels:
+              app.kubernetes.io/name: keda-operator
+        toPorts:
+          - ports:
+              - port: "9090"
+                protocol: TCP
+      # gRPC liveness/readiness probes from kubelet on the host.
+      - fromEntities:
+          - host
+        toPorts:
+          - ports:
+              - port: "9090"
+                protocol: TCP
+      - *from_monitoring
+
+  - description: interceptor
+    endpointSelector:
+      matchLabels:
+        app.kubernetes.io/part-of: keda-add-ons-http
+        app.kubernetes.io/component: interceptor
+    egress:
+      # Watches InterceptorRoutes, Services and EndpointSlices to route and to
+      # see when a backend has ready pods.
+      - *to_apiserver
+      - *to_dns_resolver
+      # Scaled backends, in any namespace, on whatever port their
+      # InterceptorRoute targets. Requests go straight to pod IPs
+      # (directPodRouting), so the backend's own netpol admits the
+      # scale-from-zero-proxy label.
+      - toEndpoints:
+          - matchExpressions:
+              - key: io.kubernetes.pod.namespace
+                operator: Exists
+              - key: endpoints.netpols.home.arpa/scale-from-zero-backend
+                operator: In
+                values:
+                  - "true"
+    ingress:
+      # Callers of scaled backends, from any namespace: the internal gateway
+      # (HTTPRoutes that point at the interceptor) and in-cluster clients.
+      - fromEndpoints:
+          - matchExpressions:
+              - key: io.kubernetes.pod.namespace
+                operator: Exists
+              - key: endpoints.netpols.home.arpa/scale-from-zero-client
+                operator: In
+                values:
+                  - "true"
+        toPorts:
+          - ports:
+              - port: "8080"
+                protocol: TCP
+      # The scaler polls the admin API for request counts.
+      - fromEndpoints:
+          - matchLabels:
+              app.kubernetes.io/part-of: keda-add-ons-http
+              app.kubernetes.io/component: scaler
+        toPorts:
+          - ports:
+              - port: "9090"
+                protocol: TCP
+      # Liveness/readiness probes (admin port) from kubelet on the host.
+      - fromEntities:
+          - host
+        toPorts:
+          - ports:
+              - port: "9090"
+                protocol: TCP
+      - *from_monitoring
