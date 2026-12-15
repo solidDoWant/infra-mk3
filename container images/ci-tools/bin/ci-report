@@ -11,18 +11,43 @@ it runs no code from the repository.
 A check run GitHub refuses is reported, not fatal: only a failed stage fails
 the run. CI_GITHUB_API_URL replaces the GitHub endpoint (tests).
 
+The stages result is cut to ~1.5 KiB to fit Tekton's termination message, so
+a failed stage's "report" in it is a few dozen characters. The full report is
+read from the step log of the run's `ci` pod (the pod log API, with the
+ServiceAccount's token): each failed stage's log is printed there after a
+`==== stage <name>: FAILED ...` line. The check run's text is then the
+stage's failing test names, then the end of its log, at most TEXT_LIMIT
+characters (GitHub allows 65535). When the log can't be read, the result's
+short report is used.
+
 A stage with a "table" entry (its last `::: stage-table:` line, compacted by
 stages-report.py) gets the line printed after its title and in its check
 run's summary, which outlives the run's pods.
 """
+import collections
 import datetime
 import json
 import os
+import re
+import ssl
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 
 API = os.environ.get("CI_GITHUB_API_URL", "https://api.github.com")
+KUBE_API = os.environ.get("CI_KUBE_API_URL", "https://kubernetes.default.svc")
+SA_DIR = os.environ.get("CI_SERVICEACCOUNT_DIR", "/var/run/secrets/kubernetes.io/serviceaccount")
+# GitHub's limit on a check run's output.text is 65535 characters.
+TEXT_LIMIT = 65000
+# The failing test names come first and get at most this much of the text.
+NAMES_LIMIT = 15000
+LINE_LIMIT = 4000
+CUT = "[... start of the log cut ...]\n"
+STAGE_HEADER = re.compile(r"^={20} stage (\S+): (passed in|FAILED after|exit) ")
+NAME_LINE = re.compile(r"^(FAILED|ERROR) \S|--- FAIL:|^panic:")
+# Progress lines the stages' sampler prints, which fill the logs' ends.
+NOISE = ("::: memory during", "::: memory gate")
 
 
 def iso(seconds):
@@ -41,6 +66,74 @@ def table_line(stage):
     return f"::: stage-table: {label} wall {wall} s, cpu {cpu} s, peak {peak} MiB"
 
 
+def kube_get(path):
+    """An open response of the Kubernetes API, with the pod's token."""
+    with open(os.path.join(SA_DIR, "token")) as token:
+        headers = {"Authorization": "Bearer " + token.read().strip()}
+    context = None
+    if KUBE_API.startswith("https"):
+        context = ssl.create_default_context(cafile=os.path.join(SA_DIR, "ca.crt"))
+    return urllib.request.urlopen(urllib.request.Request(KUBE_API + path, headers=headers), timeout=120, context=context)
+
+
+def ci_pod_log_url():
+    """The pod log path of the run's `ci` task pod (the newest, for a retried
+    task), or None when this isn't a run in a cluster."""
+    run = os.environ.get("CI_PIPELINERUN")
+    if not run or not os.path.exists(os.path.join(SA_DIR, "token")):
+        return None
+    with open(os.path.join(SA_DIR, "namespace")) as namespace:
+        namespace = namespace.read().strip()
+    selector = urllib.parse.quote(f"tekton.dev/pipelineRun={run},tekton.dev/pipelineTask=ci")
+    with kube_get(f"/api/v1/namespaces/{namespace}/pods?labelSelector={selector}") as response:
+        pods = json.load(response)["items"]
+    if not pods:
+        return None
+    pod = max(pods, key=lambda item: item["metadata"]["creationTimestamp"])["metadata"]["name"]
+    return f"/api/v1/namespaces/{namespace}/pods/{pod}/log?container=step-run"
+
+
+def stage_logs(names):
+    """The log of each named failed stage, from the ci pod's step log: the
+    text after its header up to the next stage's, kept to its last
+    TEXT_LIMIT characters while it streams (the report task has 128 Mi)."""
+    url = ci_pod_log_url()
+    if url is None:
+        return {}
+    kept = {}
+    current = None
+    with kube_get(url) as response:
+        for raw in response:
+            # A line cut to its end can't push the whole log out of the window.
+            line = raw.decode(errors="replace").rstrip("\n")[-LINE_LIMIT:]
+            header = STAGE_HEADER.match(line)
+            if header:
+                current = None
+                if header.group(1) in names and header.group(2) != "passed in":
+                    current = kept[header.group(1)] = [collections.deque(), 0, []]
+                continue
+            if current is None or line.startswith(NOISE):
+                continue
+            lines, size, named = current
+            if NAME_LINE.search(line) and line.strip() not in named and sum(map(len, named)) < NAMES_LIMIT:
+                named.append(line.strip())
+            lines.append(line)
+            current[1] = size + len(line) + 1
+            while current[1] > TEXT_LIMIT and len(lines) > 1:
+                current[1] -= len(lines.popleft()) + 1
+    return {name: (list(lines), named) for name, (lines, _, named) in kept.items()}
+
+
+def failure_text(lines, named):
+    """The failing test names, then the end of the log, in TEXT_LIMIT."""
+    head = "\n".join(named) + "\n---\n" if named else ""
+    tail = "\n".join(lines)
+    room = TEXT_LIMIT - len(head)
+    if len(tail) > room:
+        tail = CUT + tail[len(tail) - (room - len(CUT)):]
+    return head + tail
+
+
 def main():
     try:
         stages = json.loads(os.environ.get("STAGES", ""))
@@ -48,6 +141,13 @@ def main():
         print("ci left no stages result: it did not finish", file=sys.stderr)
         return 1
     repo, revision = os.environ["CI_REPO"], os.environ["CI_REVISION"]
+    failed = [stage["name"] for stage in stages if stage["result"] not in ("passed", "skipped")]
+    logs = {}
+    if failed:
+        try:
+            logs = stage_logs(set(failed))
+        except Exception as error:  # noqa: BLE001 - the result's short reports stand in
+            print(f"the failed stages' logs could not be read: {error}", file=sys.stderr)
     failed = []
     for stage in stages:
         passed = stage["result"] == "passed"
@@ -73,6 +173,8 @@ def main():
             "details_url": os.environ.get("DETAILS_URL", ""),
             "output": {"title": title, "summary": summary, "text": stage.get("report", stage.get("note", ""))},
         }
+        if stage["name"] in logs and logs[stage["name"]][0]:
+            body["output"]["text"] = failure_text(*logs[stage["name"]])
         if "started" in stage and "ended" in stage:
             body["started_at"] = iso(stage["started"])
             body["completed_at"] = iso(stage["ended"])

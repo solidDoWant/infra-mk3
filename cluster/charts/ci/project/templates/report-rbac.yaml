@@ -1,0 +1,58 @@
+---
+# The report task (ci-tools' ci-report, as the ci-report ServiceAccount) reads
+# the step log of the run's ci pod to give each failed stage's check run its
+# failing tests and the end of its log: the stages result Tekton hands over is
+# cut to ~1.5 KiB, which leaves a failed stage a few characters. Reads only:
+# no secrets, no writes, this namespace only.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: ci-report-pod-logs
+  namespace: {{ include "ci-project.namespace" . }}
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - pods
+    verbs:
+      - list
+  - apiGroups:
+      - ""
+    resources:
+      - pods/log
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ci-report-pod-logs
+  namespace: {{ include "ci-project.namespace" . }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: ci-report-pod-logs
+subjects:
+  - kind: ServiceAccount
+    name: ci-report
+    namespace: {{ include "ci-project.namespace" . }}
+---
+# Only the report task's pod may reach the API server (the builds policy has
+# no such rule, and the build pods mount no token).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: report-kube-api
+  namespace: {{ include "ci-project.namespace" . }}
+specs:
+  - description: report-kube-api
+    endpointSelector:
+      matchLabels:
+        tekton.dev/pipelineTask: report
+    egress:
+      - toEntities:
+          - kube-apiserver
+        toPorts:
+          - ports:
+              - port: "6443"
+                protocol: TCP
