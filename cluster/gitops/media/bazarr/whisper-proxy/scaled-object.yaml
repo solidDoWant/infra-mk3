@@ -1,0 +1,23 @@
+---
+# Scales the whisper proxy (and its 4Gi reservation and Arc GPU claim) to zero
+# after 15 minutes without requests, and back to one replica on bazarr's next
+# request (interceptor-route.yaml). min == max because KEDA's
+# metrics-apiserver is disabled: only the 0 <-> N step is available. The
+# proxy exports no metrics, so in-flight requests are the only signal; a
+# running /asr request counts as in flight for its whole duration.
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: bazarr-whisper-proxy
+spec:
+  scaleTargetRef:
+    name: bazarr-whisper-proxy
+  idleReplicaCount: 0
+  minReplicaCount: 1
+  maxReplicaCount: 1
+  cooldownPeriod: 900
+  triggers:
+    - type: external-push
+      metadata:
+        scalerAddress: keda-add-ons-http-external-scaler.system-controllers.svc.cluster.local:9090
+        interceptorRoute: bazarr-whisper-proxy

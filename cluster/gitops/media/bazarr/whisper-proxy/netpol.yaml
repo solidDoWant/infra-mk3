@@ -55,10 +55,11 @@ specs:
           - ports:
               - port: "9000"
                 protocol: TCP
-      # Bazarr WhisperAI provider — POSTs /asr and /detect-language here.
+      # Bazarr WhisperAI provider — POSTs /asr and /detect-language here,
+      # through the KEDA HTTP add-on interceptor, which scales the proxy up
+      # from zero first (interceptor-route.yaml).
       - fromEndpoints:
           - matchLabels:
-              app.kubernetes.io/name: bazarr
-              app.kubernetes.io/controller: bazarr
-              app.kubernetes.io/instance: bazarr
+              io.kubernetes.pod.namespace: system-controllers
+              endpoints.netpols.home.arpa/scale-from-zero-proxy: "true"
         toPorts: *web_port
