@@ -1,0 +1,13 @@
+---
+# Blocks eviction of the awake replica; with zero replicas it has nothing to
+# protect.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: flux-web
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: flux-web
+      app.kubernetes.io/instance: flux-web

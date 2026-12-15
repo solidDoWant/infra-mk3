@@ -31,10 +31,16 @@ spec:
       tag: v0.65.0@sha256:5621f0e4df2aa9864ca3419ab60a288d7ccc413d546e72d21eb29d037bc2c464
     commonLabels:
       endpoints.netpols.home.arpa/oidc-querier: "true"
+      # Scaled to zero when idle by the KEDA HTTP add-on (scaled-object.yaml);
+      # admits the interceptor in netpol.yaml.
+      endpoints.netpols.home.arpa/scale-from-zero-backend: "true"
     web:
       enabled: true
       serverOnly: true
-      serverReplicas: 2
+      # KEDA owns the replica count (0 when idle, 1 when in use). At 1 the
+      # chart leaves `replicas` out of the Deployment, so upgrades don't
+      # reset it.
+      serverReplicas: 1
       # Watched by the server, changes apply without a restart
       configSecretName: flux-web-config
       networkPolicy:
@@ -63,3 +69,32 @@ spec:
         mountPath: /etc/ssl/certs/root-ca.pem
         subPath: root-ca.pem
         readOnly: true
+  postRenderers:
+    - kustomize:
+        patches:
+          # KEDA scales this Deployment between 0 and 1 (scaled-object.yaml);
+          # have drift detection ignore the replica count.
+          - target:
+              group: apps
+              version: v1
+              kind: Deployment
+              name: flux-web
+            patch: |
+              - op: add
+                path: /metadata/labels/patches.flux.home.arpa~1deployment.ignore-replicas
+                value: "true"
+          # Faster cold starts: the interceptor holds the first request until
+          # the pod is Ready. The chart probes every 10s after a 5s delay;
+          # the server listens within about a second of starting.
+          - target:
+              group: apps
+              version: v1
+              kind: Deployment
+              name: flux-web
+            patch: |
+              - op: replace
+                path: /spec/template/spec/containers/0/readinessProbe/initialDelaySeconds
+                value: 1
+              - op: replace
+                path: /spec/template/spec/containers/0/readinessProbe/periodSeconds
+                value: 1

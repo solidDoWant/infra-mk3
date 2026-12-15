@@ -37,11 +37,12 @@ spec:
             - port: "8443"
               protocol: TCP
   ingress:
+    # User traffic arrives through the KEDA HTTP add-on interceptor (the
+    # HTTPRoute's backend), which scales flux-web up from zero first.
     - fromEndpoints:
         - matchLabels:
-            io.kubernetes.pod.namespace: networking
-            app.kubernetes.io/name: ingress-gateways
-            gateway.networking.k8s.io/gateway-name: internal-gateway
+            io.kubernetes.pod.namespace: system-controllers
+            endpoints.netpols.home.arpa/scale-from-zero-proxy: "true"
       toPorts:
         - ports:
             - port: http-web
