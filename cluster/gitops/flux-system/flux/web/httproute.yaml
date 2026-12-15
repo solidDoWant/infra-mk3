@@ -10,9 +10,12 @@ spec:
     - name: internal-gateway
       namespace: networking
   rules:
+    # Through the KEDA HTTP add-on interceptor, which wakes flux-web from
+    # zero and holds the request until it is ready (interceptor-route.yaml).
     - backendRefs:
-        - name: flux-web
-          port: 9080
+        - name: keda-add-ons-http-interceptor-proxy
+          namespace: system-controllers
+          port: 8080
       matches:
         - path:
             type: PathPrefix
