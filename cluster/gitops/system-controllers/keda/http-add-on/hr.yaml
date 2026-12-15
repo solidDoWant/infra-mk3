@@ -169,6 +169,14 @@ spec:
               - op: add
                 path: /spec/template/metadata/labels/endpoints.netpols.home.arpa~1scale-from-zero-proxy
                 value: "true"
+              # The external gateway may only forward to pods carrying this
+              # label (gateways/ingress/base/netpol.yaml). It routes by the
+              # HTTPRoute hostname and forwards that Host unchanged, so it can
+              # only reach InterceptorRoutes for hostnames already published
+              # on it.
+              - op: add
+                path: /spec/template/metadata/labels/endpoints.netpols.home.arpa~1external-ingress-enabled
+                value: "true"
               # The interceptor serves Prometheus metrics on 2223 (its
               # OTEL_PROM_EXPORTER_PORT default) but the chart declares no
               # port for it. Name it so the pod scrape can select it.

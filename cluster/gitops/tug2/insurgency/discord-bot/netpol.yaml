@@ -38,11 +38,13 @@ specs:
           - ports:
               - port: "443"
                 protocol: TCP
-      # The stats-api instances (main and test), for player/weapon/map stats
+      # The stats-api instances (main and test), for player/weapon/map stats.
+      # Reached through the KEDA HTTP add-on interceptor (stats_api_url in
+      # hr.yaml), which scales them up from zero.
       - toEndpoints:
           - matchLabels:
-              app.kubernetes.io/name: stats-api
-              app.kubernetes.io/instance: stats-api
+              io.kubernetes.pod.namespace: system-controllers
+              endpoints.netpols.home.arpa/scale-from-zero-proxy: "true"
         toPorts:
           - ports:
               - port: "8080"

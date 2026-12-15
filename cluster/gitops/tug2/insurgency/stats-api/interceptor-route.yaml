@@ -1,0 +1,56 @@
+---
+# Routes stats-api traffic through the KEDA HTTP add-on interceptor, which
+# holds requests while scaled-object.yaml brings the matching instance up from
+# zero. Both instances share the public hostname and are told apart by path,
+# as in the HTTPRoute (hr.yaml); the Discord bot reaches each through its own
+# <instance>-on-demand Service (service.yaml).
+apiVersion: http.keda.sh/v1beta1
+kind: InterceptorRoute
+metadata:
+  name: stats-api-main
+spec:
+  target:
+    service: stats-api-main
+    portName: web
+  rules:
+    - hosts:
+        - insurgency-stats.${SECRET_PUBLIC_DOMAIN_NAME}
+      paths:
+        - value: /main
+    - hosts:
+        - stats-api-main-on-demand.tug2.svc.cluster.local
+        - stats-api-main-on-demand.tug2.svc
+        - stats-api-main-on-demand.tug2
+        - stats-api-main-on-demand
+  # Required by the API. Unused for scaling decisions here: the ScaledObject
+  # pins 1 replica, and any in-flight request keeps it active.
+  scalingMetric:
+    concurrency:
+      targetValue: 100
+  timeouts:
+    # A cold start is a kata VM boot plus a database ping (/readyz): seconds.
+    readiness: 1m
+---
+apiVersion: http.keda.sh/v1beta1
+kind: InterceptorRoute
+metadata:
+  name: stats-api-test
+spec:
+  target:
+    service: stats-api-test
+    portName: web
+  rules:
+    - hosts:
+        - insurgency-stats.${SECRET_PUBLIC_DOMAIN_NAME}
+      paths:
+        - value: /test
+    - hosts:
+        - stats-api-test-on-demand.tug2.svc.cluster.local
+        - stats-api-test-on-demand.tug2.svc
+        - stats-api-test-on-demand.tug2
+        - stats-api-test-on-demand
+  scalingMetric:
+    concurrency:
+      targetValue: 100
+  timeouts:
+    readiness: 1m
