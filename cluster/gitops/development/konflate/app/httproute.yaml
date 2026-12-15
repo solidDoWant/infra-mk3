@@ -1,0 +1,58 @@
+---
+# The UI. konflate has no login of its own (and no OIDC support), so it's
+# behind Authentik forward-auth: the host is also listed in
+# networking/gateways/ingress/policies/authorization-policy.yaml.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: konflate
+spec:
+  hostnames:
+    - konflate.${SECRET_PUBLIC_DOMAIN_NAME}
+  parentRefs:
+    - name: internal-gateway
+      namespace: networking
+  rules:
+    # Through the KEDA HTTP add-on interceptor, which wakes konflate from zero
+    # and holds the request until it is ready (interceptor-route.yaml).
+    # Forward-auth runs at the gateway first.
+    - backendRefs:
+        - name: keda-add-ons-http-interceptor-proxy
+          namespace: system-controllers
+          port: 8080
+    # Send auth requests to the authentik outpost
+    - backendRefs:
+        - name: authentik-server
+          namespace: security
+          port: 80
+      matches:
+        - path:
+            type: PathPrefix
+            value: /outpost.goauthentik.io
+---
+# GitHub webhook deliveries, which wake konflate and trigger renders. Only
+# POST /hooks is reachable from the internet; every delivery must carry a
+# valid HMAC signature (KONFLATE_WEBHOOK_SECRET in konflate.sops.yaml).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: konflate-webhook
+  labels:
+    external-dns.home.arpa/publish: "true"
+spec:
+  hostnames:
+    - konflate-webhook.${SECRET_PUBLIC_DOMAIN_NAME}
+  parentRefs:
+    - name: external-gateway
+      namespace: networking
+  rules:
+    # Through the KEDA HTTP add-on interceptor, like the UI.
+    - backendRefs:
+        - name: keda-add-ons-http-interceptor-proxy
+          namespace: system-controllers
+          port: 8080
+      matches:
+        - method: POST
+          path:
+            type: Exact
+            value: /hooks
