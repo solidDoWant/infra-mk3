@@ -131,6 +131,8 @@ spec:
     name: infra-mk3
   wait: true
   dependsOn:
+    # InterceptorRoute CRD and the interceptor that fronts the file server
+    - name: keda-http-add-on
     # HTTPRoute CRD for the gateway routes.
     - name: gateway-crds
     # Kyverno restarts the Deployment when the Envoy config ConfigMap changes, and

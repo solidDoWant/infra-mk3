@@ -1,0 +1,34 @@
+---
+# Scales the fast-download file server (one pod: 128Mi plus the kata VM's
+# 288Mi overhead) to zero after 5 minutes without requests, and back to one
+# replica on the next request (interceptor-route.yaml). Requests come from
+# joining players' clients and from the test server's gg2_fastdl plugin, which
+# fetches the manifest at every map start. It also stays up while real
+# (non-bot) players are on the test server, per the a2s exporter, so later
+# joiners and map changes don't hit a cold start; the first joiner after an
+# idle period still does. min == max because KEDA's metrics-apiserver is
+# disabled: only the 0 <-> N step is available.
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: insurgency-fastdl
+spec:
+  scaleTargetRef:
+    name: insurgency-fastdl
+  idleReplicaCount: 0
+  minReplicaCount: 1
+  maxReplicaCount: 1
+  cooldownPeriod: 300
+  triggers:
+    - type: external-push
+      metadata:
+        scalerAddress: keda-add-ons-http-external-scaler.system-controllers.svc.cluster.local:9090
+        interceptorRoute: insurgency-fastdl
+    # Players on the test server (the only server using fastdl). A2S counts
+    # bots as players, so they're subtracted.
+    - type: prometheus
+      metadata:
+        serverAddress: http://vmclusterlb-victoria-metrics-k8s-stack.monitoring.svc.cluster.local:8427/select/0/prometheus
+        query: sum(clamp_min(a2s_server_players{namespace="tug2", server="test"} - a2s_server_bots{namespace="tug2", server="test"}, 0))
+        threshold: "1"
+        activationThreshold: "0"

@@ -22,7 +22,15 @@ spec:
   values:
     controllers:
       insurgency-fastdl:
-        replicas: 2
+        # Scaled between 0 and 1 by KEDA (scaled-object.yaml): the gateways
+        # reach it through the KEDA HTTP add-on interceptor, which wakes it on
+        # the first request. null leaves `replicas` out of the Deployment so
+        # upgrades don't reset it; the label has drift detection ignore it.
+        replicas: null
+        labels:
+          patches.flux.home.arpa/deployment.ignore-replicas: "true"
+        # Blocks eviction of the awake pod; with zero replicas there is
+        # nothing to protect.
         podDisruptionBudget:
           minAvailable: 1
         strategy: RollingUpdate
@@ -60,18 +68,26 @@ spec:
               readiness:
                 enabled: true
                 custom: true
-                spec: &ready_probe
-                  httpGet:
+                spec:
+                  httpGet: &ready_probe_get
                     path: /ready
                     port: *metrics_port
                   initialDelaySeconds: 0
-                  periodSeconds: 10
+                  # Every second, so a pod woken from zero turns Ready as soon
+                  # as Envoy's listeners are up: the interceptor holds the
+                  # first request until then.
+                  periodSeconds: 1
                   timeoutSeconds: 2
                   failureThreshold: 3
               liveness:
                 enabled: true
                 custom: true
-                spec: *ready_probe
+                spec:
+                  httpGet: *ready_probe_get
+                  initialDelaySeconds: 0
+                  periodSeconds: 10
+                  timeoutSeconds: 2
+                  failureThreshold: 3
             securityContext:
               readOnlyRootFilesystem: true
               allowPrivilegeEscalation: false
@@ -100,7 +116,9 @@ spec:
             # local timezone -- it logs in UTC -- so there is nothing to replace it with.
             k8tz.io/inject: "false"
           labels:
-            endpoints.netpols.home.arpa/external-ingress-enabled: "true"
+            # Admits the KEDA HTTP add-on interceptor (netpol.yaml), which
+            # both gateways now forward to.
+            endpoints.netpols.home.arpa/scale-from-zero-backend: "true"
           # Harbor project tug2 is private, and an ImageVolume pull uses the pod's
           # imagePullSecrets exactly like a container image pull.
           # tug2-pull-credentials-dockerconfig is the kubernetes.io/dockerconfigjson
@@ -219,6 +237,10 @@ spec:
                   set:
                     - name: Cache-Control
                       value: public, max-age=60
+            # Through the KEDA HTTP add-on interceptor, which wakes the file
+            # server from zero and holds the request until it is ready
+            # (interceptor-route.yaml).
             backendRefs:
-              - identifier: insurgency-fastdl
-                port: *web_port
+              - name: keda-add-ons-http-interceptor-proxy
+                namespace: system-controllers
+                port: 8080
