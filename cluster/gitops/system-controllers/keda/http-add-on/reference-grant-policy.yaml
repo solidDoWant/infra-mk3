@@ -1,0 +1,40 @@
+---
+# Lets HTTPRoutes in any namespace use the interceptor proxy Service as a
+# backend, so an app scaled to zero behind the gateway only needs its own
+# HTTPRoute, InterceptorRoute and ScaledObject; nothing here changes per app.
+# A ReferenceGrant must live in the referenced Service's namespace and can't
+# wildcard `from`, so one is generated per namespace (same pattern as
+# security/authentik/configuration/embedded-outpost/reference-grant.yaml).
+# Reaching the interceptor only reaches routes that InterceptorRoutes define.
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: share-keda-http-interceptor-service
+spec:
+  rules:
+    - name: share-keda-http-interceptor-service
+      # New and existing namespaces
+      match:
+        any:
+          - resources:
+              kinds:
+                - Namespace
+      skipBackgroundRequests: true
+      generate:
+        generateExisting: true
+        synchronize: true
+        apiVersion: gateway.networking.k8s.io/v1beta1
+        kind: ReferenceGrant
+        name: keda-http-interceptor-{{ request.object.metadata.name }}
+        namespace: system-controllers
+        data:
+          spec:
+            from:
+              - group: gateway.networking.k8s.io
+                kind: HTTPRoute
+                namespace: >-
+                  {{ request.object.metadata.name }}
+            to:
+              - group: ""
+                kind: Service
+                name: keda-add-ons-http-interceptor-proxy
