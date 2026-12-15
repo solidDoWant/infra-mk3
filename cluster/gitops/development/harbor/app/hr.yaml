@@ -79,17 +79,38 @@ spec:
       image:
         repository: ghcr.io/goharbor/harbor-portal
         tag: v2.16.0@sha256:60411e3b273d9b27aa8e95871c7f8f3e6b4de512e72e19f40fca910e60518c3c
-      replicas: 2
+      # KEDA scales the portal between 0 and 1 (portal-scaled-object.yaml):
+      # the UI's `/` route goes through the KEDA HTTP add-on interceptor,
+      # which wakes it on the first request. The replica count is removed
+      # from the Deployment below so upgrades don't reset it; 1 here only
+      # keeps the chart's own PDB template off (pdb.yaml has the PDB).
+      replicas: 1
       revisionHistoryLimit: 1
-      podLabels: &external_access_labels
-        endpoints.netpols.home.arpa/external-ingress-enabled: "true"
+      podLabels:
+        # Admits the KEDA HTTP add-on interceptor (netpol.yaml).
+        endpoints.netpols.home.arpa/scale-from-zero-backend: "true"
+      # Sized from the 30-day peak working set (33Mi); reserved only while
+      # the portal is awake.
+      resources:
+        requests:
+          memory: &portal_memory 64Mi
+        limits:
+          memory: *portal_memory
+      # nginx serving static files is up within a second or two; the chart's
+      # 10s period would make a woken portal wait for its first check.
+      readinessProbe:
+        periodSeconds: 1
     core:
       image:
         repository: ghcr.io/goharbor/harbor-core
         tag: v2.16.0@sha256:9174a38ef7de02a6b2aa228906465e0e46426ba6f3e6c900cd6090ceaec1c3e7
       replicas: 2
       revisionHistoryLimit: 1
-      podLabels: *external_access_labels
+      podLabels:
+        endpoints.netpols.home.arpa/external-ingress-enabled: "true"
+        # Health-checks the portal through the KEDA HTTP add-on interceptor
+        # (PORTAL_URL below).
+        endpoints.netpols.home.arpa/scale-from-zero-client: "true"
       extraEnvVars:
         # This could alternatively be set via `configureUserSettings`, but this doesn't play nice with flux var substitution because the value is a JSON object
         - name: CONFIG_OVERWRITE_JSON
@@ -97,6 +118,14 @@ spec:
             secretKeyRef:
               name: harbor-authentication-config
               key: configureUserSettings
+        # Overrides the chart's PORTAL_URL (harbor-core ConfigMap, loaded with
+        # envFrom). Core only uses it for its portal health check, a GET every
+        # 10s. Through the interceptor, that check gets a static 200 while the
+        # portal is scaled to zero, without waking it
+        # (portal-interceptor-route.yaml); otherwise Harbor would report the
+        # portal as down (HarborComponentDown, alerts.yaml).
+        - name: PORTAL_URL
+          value: http://harbor-portal-on-demand.development.svc.cluster.local:8080
       initContainers:
         - &envoy_sidecar
           name: envoy
@@ -460,3 +489,42 @@ spec:
               version: v1
               kind: Deployment
               name: harbor-exporter
+    - kustomize:
+        patches:
+          # KEDA owns the portal's replica count (portal-scaled-object.yaml).
+          # The chart always renders `replicas`, and a Helm upgrade would set
+          # it back while the portal is scaled to zero. The label has drift
+          # detection ignore it.
+          - target:
+              group: apps
+              version: v1
+              kind: Deployment
+              name: harbor-portal
+            patch: |
+              - op: remove
+                path: /spec/replicas
+              - op: add
+                path: /metadata/labels/patches.flux.home.arpa~1deployment.ignore-replicas
+                value: "true"
+          # The UI (`/`) goes through the KEDA HTTP add-on interceptor, which
+          # wakes the portal and holds the request until it is ready
+          # (portal-interceptor-route.yaml). The API, registry and token paths
+          # in rule 0 stay pointed at core.
+          - target:
+              group: gateway.networking.k8s.io
+              version: v1
+              kind: HTTPRoute
+              name: harbor-route
+            patch: |
+              - op: test
+                path: /spec/rules/1/backendRefs/0/name
+                value: harbor-portal
+              - op: replace
+                path: /spec/rules/1/backendRefs
+                value:
+                  - group: ""
+                    kind: Service
+                    name: keda-add-ons-http-interceptor-proxy
+                    namespace: system-controllers
+                    port: 8080
+                    weight: 1
