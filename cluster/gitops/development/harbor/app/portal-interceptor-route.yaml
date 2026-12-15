@@ -1,0 +1,41 @@
+---
+# Routes the Harbor UI through the KEDA HTTP add-on interceptor to the
+# harbor-portal Service, holding requests while portal-scaled-object.yaml
+# brings the portal up from zero. Only the chart HTTPRoute's `/` rule points
+# here (postRenderers in hr.yaml); the API, registry and token paths go
+# straight to core.
+apiVersion: http.keda.sh/v1beta1
+kind: InterceptorRoute
+metadata:
+  name: harbor-portal
+spec:
+  target:
+    service: harbor-portal
+    # The chart's Service port has no name.
+    port: 80
+  rules:
+    - hosts:
+        - harbor.${SECRET_PUBLIC_DOMAIN_NAME}
+        # Core's portal health check (PORTAL_URL in hr.yaml), through
+        # portal-on-demand-service.yaml.
+        - harbor-portal-on-demand.development.svc.cluster.local
+  # Core GETs the portal every 10s for its health status, which would keep
+  # the portal awake forever. While it is scaled down, answer that check
+  # here instead; static routes don't count toward scaling. When it is up,
+  # the check is forwarded, so a broken portal still shows as down.
+  staticRoutes:
+    - rules:
+        - hosts:
+            - harbor-portal-on-demand.development.svc.cluster.local
+      responseMode: WhenUnavailable
+      response:
+        statusCode: 200
+  # Required by the API. Unused for scaling decisions here: the ScaledObject
+  # pins 1 replica, and any in-flight request keeps it active.
+  scalingMetric:
+    concurrency:
+      targetValue: 100
+  timeouts:
+    # Cold start is pod scheduling plus nginx starting; Ready about 2-13s
+    # after pod creation when measured, mostly the old 10s probe interval.
+    readiness: 2m

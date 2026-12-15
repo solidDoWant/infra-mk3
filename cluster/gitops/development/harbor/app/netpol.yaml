@@ -94,13 +94,13 @@ specs:
           - ports:
               - port: "8080"
                 protocol: TCP
-      # Access to the portal service
+      # Portal health check (PORTAL_URL in hr.yaml), through the KEDA HTTP
+      # add-on interceptor, which answers it while the portal is scaled to
+      # zero.
       - toEndpoints:
-          - &portal_service_selector
-            matchLabels:
-              app.kubernetes.io/name: harbor
-              app.kubernetes.io/component: portal
-              app.kubernetes.io/instance: harbor
+          - matchLabels:
+              io.kubernetes.pod.namespace: system-controllers
+              endpoints.netpols.home.arpa/scale-from-zero-proxy: "true"
         toPorts:
           - ports:
               - port: "8080"
@@ -196,7 +196,11 @@ specs:
                 protocol: TCP
 
   - description: portal
-    endpointSelector: *portal_service_selector
+    endpointSelector:
+      matchLabels:
+        app.kubernetes.io/name: harbor
+        app.kubernetes.io/component: portal
+        app.kubernetes.io/instance: harbor
     ingress:
       # Kubelet for healthcheck
       - fromEntities:
@@ -205,10 +209,13 @@ specs:
           - ports:
               - port: "8080"
                 protocol: TCP
+      # UI traffic from the gateway and core's health check both arrive
+      # through the KEDA HTTP add-on interceptor, which scales the portal up
+      # from zero first (portal-interceptor-route.yaml).
       - fromEndpoints:
-          - *internal_ingress_gateway_selector
-          - *external_ingress_gateway_selector
-          - *core_selector
+          - matchLabels:
+              io.kubernetes.pod.namespace: system-controllers
+              endpoints.netpols.home.arpa/scale-from-zero-proxy: "true"
         toPorts:
           - ports:
               - port: "8080"
