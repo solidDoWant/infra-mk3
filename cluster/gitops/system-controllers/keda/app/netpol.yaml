@@ -46,6 +46,16 @@ specs:
           - ports:
               - port: "7233"
                 protocol: TCP
+      # KEDA HTTP add-on external scaler (../http-add-on) — the operator
+      # streams IsActive/GetMetrics over gRPC for `external-push` triggers.
+      - toEndpoints:
+          - matchLabels:
+              app.kubernetes.io/part-of: keda-add-ons-http
+              app.kubernetes.io/component: scaler
+        toPorts:
+          - ports:
+              - port: "9090"
+                protocol: TCP
     ingress:
       # Liveness/readiness probes from kubelet on the host.
       - &from_healthcheck

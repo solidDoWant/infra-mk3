@@ -1,0 +1,32 @@
+---
+# Sets `_msg` from the add-on's zap JSON `msg` (`logging.*.format: json`) and
+# maps `warn` to `warning`, as ../app/log-filter.yaml does for KEDA. The
+# `kubernetes` filter has already merged the JSON into `log_fields`.
+apiVersion: fluentbit.fluent.io/v1alpha2
+kind: ClusterFilter
+metadata:
+  name: promote-keda-http-add-on-message
+  labels:
+    config.fluentbit.fluent.io/enabled: "true"
+    config.fluentbit.fluent.io/agent: node
+spec:
+  matchRegex: ^kube\.system-controllers\.keda-add-ons-http-[^.]*\.keda-add-ons-http-(operator|external-scaler|interceptor)\.
+  filters:
+    - lua:
+        call: promote_keda_http_add_on
+        code: |
+          function promote_keda_http_add_on(tag, ts, record)
+            local fields = record["log_fields"]
+            if type(fields) ~= "table" then
+              return 0, ts, record
+            end
+            local msg = fields["msg"]
+            if type(msg) ~= "string" or msg == "" then
+              return 0, ts, record
+            end
+            if fields["level"] == "warn" then
+              fields["level"] = "warning"
+            end
+            record["log"] = msg
+            return 2, ts, record
+          end
