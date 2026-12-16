@@ -128,6 +128,18 @@ spec:
         # via per-cert TTL gauges and remain enabled.
         KubeClientCertificateExpiration:
           create: false
+        # Disabled - they compare the SUM of all ResourceQuota hard limits to
+        # cluster capacity, which only means something when quotas are
+        # promises to tenants. Here the only quotas are the ci-* namespaces'
+        # ceilings (one per agent project, never all full at once), so the sum
+        # grows with each new project regardless of real use. CI pods are
+        # preemptible (best-effort priority classes) anyway. Real capacity
+        # risk is KubeMemoryOvercommit (memory-failover-rules.yaml); per-namespace
+        # quota pressure is KubeQuotaAlmostFull/FullyUsed/Exceeded.
+        KubeMemoryQuotaOvercommit:
+          create: false
+        KubeCPUQuotaOvercommit:
+          create: false
         # Replaced by EtcdDatabaseHighFragmentation in etcd-alerts.yaml, which
         # also requires the DB to use >50% of its quota.
         etcdDatabaseHighFragmentationRatio:
