@@ -21,3 +21,14 @@ spec:
     # structure. Starts empty. See docs/insurgency-second-server.md.
     - name: insurgency-test
       owner: insurgency-test
+    # pg_stat_statements' views (tug2#86), owned by postgres with no USAGE granted: only superusers
+    # read them. Not public, where the game servers' grant script and the Discord bot's table list
+    # (it lists every relation it can read, and the extension grants SELECT to PUBLIC) would see them.
+    - name: monitoring
+  extensions:
+    # CloudNativePG creates it in public (pg_stat_statements.max in ../hr.yaml); this moves it here,
+    # and then the operator leaves it alone because it is installed. Query it as a superuser:
+    #   SELECT * FROM monitoring.pg_stat_statements ORDER BY total_exec_time DESC;
+    - name: pg_stat_statements
+      ensure: present
+      schema: monitoring
