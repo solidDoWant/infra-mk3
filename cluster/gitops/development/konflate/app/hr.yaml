@@ -20,7 +20,14 @@ spec:
             subject: ^https://github\.com/home-operations/konflate/\.github/workflows/release\.yaml@refs/tags/.+$
   values:
     fullnameOverride: konflate
-    # The chart's default image is pinned by digest to the chart's release.
+    # Unreleased build of konflate's main branch, for KONFLATE_SUPPLY
+    # (home-operations/konflate#783). Switch back to the chart's default image
+    # (drop this block) once the chart is on 0.7.3 or later.
+    image:
+      repository: ghcr.io/home-operations/konflate
+      tag: main@sha256:37b9458ee4db1a054e23437274528cdd427b4e03cd5e8cb89fc6434c7163586c
+      # The chart's default digest would take precedence over the tag.
+      digest: ""
 
     config:
       repo: github://solidDoWant/infra-mk3
@@ -42,6 +49,11 @@ spec:
       statusChecks: true
       prComments: true
       publicUrl: https://konflate.${SECRET_PUBLIC_DOMAIN_NAME}
+      extraEnv:
+        # Objects renders may reference but can't render themselves
+        # (supply/kustomization.yaml). Read once at startup.
+        - name: KONFLATE_SUPPLY
+          value: /etc/konflate/supply
 
     secret:
       # konflate.sops.yaml: the GitHub App's client ID and private key, and the
@@ -55,6 +67,15 @@ spec:
       enabled: true
       storageClass: ssd-replicated-3x
       size: 5Gi
+
+    volumes:
+      - name: supply
+        configMap:
+          name: konflate-supply
+    volumeMounts:
+      - name: supply
+        mountPath: /etc/konflate/supply
+        readOnly: true
 
     podLabels:
       # Admits the KEDA HTTP add-on interceptor (netpol.yaml).
@@ -70,13 +91,13 @@ spec:
       initialDelaySeconds: 1
       periodSeconds: 1
 
-    # Memory request equal to the limit. Sized for a PR that re-renders most
-    # of the repo (upstream measured about 2Gi on a repo of about 180 apps).
+    # Memory request equal to the limit. A full render of this repo with an
+    # empty cache peaked at 2.4GB (flate 0.8.2), and a cached one at about 1GB.
     # Reserved only while awake. GOMEMLIMIT follows the limit automatically.
     resources:
       requests:
         cpu: 50m
-        memory: &memory 2Gi
+        memory: &memory 4Gi
       limits:
         memory: *memory
 

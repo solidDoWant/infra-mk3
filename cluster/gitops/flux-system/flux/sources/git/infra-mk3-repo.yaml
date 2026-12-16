@@ -3,6 +3,10 @@ apiVersion: source.toolkit.fluxcd.io/v1
 kind: GitRepository
 metadata:
   name: infra-mk3
+  # Set by flux-sources' targetNamespace as well. Here so konflate can read
+  # this file as a supplied object (development/konflate/app/supply), which
+  # flate requires to have a namespace.
+  namespace: flux-system
 spec:
   interval: 1h
   url: https://github.com/solidDoWant/infra-mk3

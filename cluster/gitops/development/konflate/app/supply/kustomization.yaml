@@ -1,0 +1,18 @@
+---
+# Objects konflate's renders may reference but that the rendered tree can't
+# provide itself. Read by konflate (KONFLATE_SUPPLY in ../hr.yaml), never
+# applied by Flux.
+#
+# infra-mk3-repo.yaml: the GitRepository every Kustomization reads from. It is
+# applied by the flux-sources Kustomization, which itself reads from it. flate
+# 0.8.1+ loops forever re-fetching it on that layout, until it runs out of
+# memory. Supplying it lets flate resolve it up front.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+configMapGenerator:
+  - name: konflate-supply
+    files:
+      - infra-mk3-repo.yaml=../../../../flux-system/flux/sources/git/infra-mk3-repo.yaml
+generatorOptions:
+  # Referenced by name from ../hr.yaml.
+  disableNameSuffixHash: true
