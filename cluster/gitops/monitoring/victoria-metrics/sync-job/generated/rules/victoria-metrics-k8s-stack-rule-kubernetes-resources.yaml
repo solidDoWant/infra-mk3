@@ -36,41 +36,7 @@ spec:
           | humanize1024 }}B.
         runbook_url: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubememoryovercommit
         summary: Cluster can't fit the memory requests of a failed node's pods.
-      expr: |
-        (
-          sum(
-            max by (namespace, pod, container) (kube_pod_container_resource_requests{job="kube-state-metrics", resource="memory"})
-            * on (namespace, pod) group_left () max by (namespace, pod) (kube_pod_status_phase{job="kube-state-metrics", phase=~"Pending|Running"} == 1)
-            unless on (namespace, pod) kube_pod_info{job="kube-state-metrics", priority_class=~"ci-best-effort|ci-master-push|renovate-best-effort"}
-          )
-          - on () group_right ()
-          (
-            sum by (node) (
-              max by (namespace, pod, container, node) (kube_pod_container_resource_requests{job="kube-state-metrics", resource="memory"})
-              * on (namespace, pod) group_left () max by (namespace, pod) (kube_pod_status_phase{job="kube-state-metrics", phase=~"Pending|Running"} == 1)
-              and on (namespace, pod) (
-                kube_pod_owner{job="kube-state-metrics", owner_kind=~"DaemonSet|Node"}
-                or on (namespace, pod) kube_pod_labels{job="kube-state-metrics", label_scheduling_home_arpa_node_bound="true"}
-                or on (namespace, pod) (
-                  kube_pod_spec_volumes_persistentvolumeclaims_info{job="kube-state-metrics"}
-                  * on (namespace, persistentvolumeclaim) group_left () max by (namespace, persistentvolumeclaim) (
-                    kube_persistentvolumeclaim_info{job="kube-state-metrics"}
-                    * on (storageclass) group_left () max by (storageclass) (kube_storageclass_labels{job="kube-state-metrics", label_scheduling_home_arpa_node_bound="true"})
-                  )
-                )
-              )
-              unless on (namespace, pod) kube_pod_info{job="kube-state-metrics", priority_class=~"ci-best-effort|ci-master-push|renovate-best-effort"}
-            )
-            or 0 * sum by (node) (kube_node_status_allocatable{job="kube-state-metrics", resource="memory"})
-          )
-        )
-        - on (node)
-        (
-          sum(kube_node_status_allocatable{job="kube-state-metrics", resource="memory"})
-          - on () group_right ()
-          sum by (node) (kube_node_status_allocatable{job="kube-state-metrics", resource="memory"})
-        )
-        > 0
+      expr: -node:memory_failover_headroom_bytes > 0
       for: 10m
       labels:
         severity: warning
