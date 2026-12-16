@@ -92,6 +92,20 @@ spec:
       # superuser can set it per role; the game servers and stats-api never come close, and it
       # bounds the Discord bot's model-written queries (which also time out after 3s).
       temp_file_limit: 1GB
+      # Query usage for choosing the stats DB's indexes (tug2#86). Setting any pg_stat_statements.*
+      # or auto_explain.* parameter makes CloudNativePG preload the library (a rolling restart with
+      # a switchover). For pg_stat_statements it also runs CREATE EXTENSION in every database's
+      # public schema, and DROP EXTENSION everywhere once no such parameter is left: keep at least
+      # one here for as long as the extension should exist. The stats database moves its copy out of
+      # public (databases/sourcemod-insurgency-stats.yaml). Counters are per instance (the bot and
+      # stats-api read replicas) and reset on a crash or failover.
+      #
+      # 10000 rather than the default 5000: the game servers' multi-row INSERTs make a new statement
+      # shape per row count, and the least-used shapes are the ones evicted when it fills.
+      pg_stat_statements.max: "10000"
+      # Logs the plan of every statement slower than this. Queries cancelled by the bot's 3 s
+      # timeout never finish, so they are not logged here; their text is in the log as an error.
+      auto_explain.log_min_duration: 500ms
     # Read-only PgBouncer pooler (type: ro, routes to the replicas). stats-api connects here.
     pooler:
       ro:
