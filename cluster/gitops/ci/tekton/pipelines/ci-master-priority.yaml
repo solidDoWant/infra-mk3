@@ -5,11 +5,19 @@
 # project's .tekton/push.yaml sets it on its pods
 # (taskRunTemplate.podTemplate.priorityClassName). Owner decision, 2026-12-06
 # (insurgency-mapgen #1359).
+#
+# Still below every app (no class = 0), so apps can preempt master runs like
+# other CI pods (../app/ci-best-effort-priority.yaml); just above pull request
+# runs.
 apiVersion: scheduling.k8s.io/v1
 kind: PriorityClass
 metadata:
   name: ci-master-push
-value: 1000
+  annotations:
+    # A PriorityClass's value can't be changed in place; Flux deletes and
+    # recreates it when it does.
+    kustomize.toolkit.fluxcd.io/force: enabled
+value: -500
 preemptionPolicy: Never
 globalDefault: false
 description: CI master push runs start before pull request runs; never preempts.

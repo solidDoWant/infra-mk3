@@ -64,6 +64,9 @@ spec:
     # inherit it from the pod's resolv.conf.
     default-pod-template: |
       runtimeClassName: kata
+      # Best effort: apps can preempt CI pods (ci-best-effort-priority.yaml).
+      # Master push runs set ci-master-push instead.
+      priorityClassName: ci-best-effort
       dnsConfig:
         options:
           - name: ndots

@@ -1,0 +1,66 @@
+---
+# Labels pods whose own spec ties them to one node with
+# scheduling.home.arpa/node-bound=true: a nodeName, a kubernetes.io/hostname
+# nodeSelector, or a required node affinity that allows exactly one node. Such
+# a pod can't be rescheduled elsewhere when its node fails, so the
+# KubeMemoryOvercommit alert doesn't count it as needing room on the other
+# nodes. Examples: Rook's OSDs, mons, crash collectors and exporters, and
+# DaemonSet pods (the scheduler pins those with a metadata.name affinity).
+#
+# Pods pinned through node-local volumes aren't labeled here: whether a PVC is
+# local depends on its StorageClass, which carries the same label instead, and
+# the alert joins the two. Workloads can also set the label themselves.
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: label-node-bound-pods
+  annotations:
+    # Pods only. Autogen would also label pod templates of new Deployments,
+    # StatefulSets and so on; an operator (e.g. Rook) rewriting its template
+    # without the label would then roll the pods.
+    pod-policies.kyverno.io/autogen-controllers: none
+spec:
+  # A missed label only makes the alert count the pod as movable, so pods are
+  # created unlabeled if the webhook is unreachable.
+  failurePolicy: Ignore
+  background: false
+  rules:
+    - name: label-node-bound-pods
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              # CREATE only: see set-pod-dns-ndots-policy.yaml. Pods that
+              # already exist when this lands are labeled once by hand.
+              operations:
+                - CREATE
+      exclude:
+        any:
+          - resources:
+              namespaces:
+                - kube-system
+                - kyverno
+      preconditions:
+        any:
+          - key: "{{ request.object.spec.nodeName || '' }}"
+            operator: NotEquals
+            value: ""
+          - key: "{{ request.object.spec.nodeSelector.\"kubernetes.io/hostname\" || '' }}"
+            operator: NotEquals
+            value: ""
+          # Node selector terms are ORed, so the pod is pinned only with a
+          # single term, and that term (whose requirements are ANDed) allows a
+          # single node by name.
+          - key: >-
+              {{ (request.object.spec.affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms || `[]`)
+              | length(@) == `1`
+              && (length((@[0].matchExpressions || `[]`)[?key == 'kubernetes.io/hostname' && operator == 'In' && length(values) == `1`]) > `0`
+              || length((@[0].matchFields || `[]`)[?key == 'metadata.name' && operator == 'In' && length(values) == `1`]) > `0`) }}
+            operator: Equals
+            value: true
+      mutate:
+        patchStrategicMerge:
+          metadata:
+            labels:
+              scheduling.home.arpa/node-bound: "true"

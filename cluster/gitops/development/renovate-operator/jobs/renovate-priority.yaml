@@ -1,0 +1,15 @@
+---
+# Renovate job pods. The lowest priority in the cluster, below CI
+# (ci-best-effort, -1000): a preempted run is simply retried at the next hourly
+# schedule, while a preempted CI run needs a manual rerun. It never evicts
+# anything itself. KubeMemoryOvercommit leaves pods in this class out, since
+# anything else can take their memory back. Applied with the job template that
+# references it.
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: renovate-best-effort
+value: -2000
+preemptionPolicy: Never
+globalDefault: false
+description: Renovate job pods; everything preempts them, they never preempt.
