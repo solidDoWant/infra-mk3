@@ -152,6 +152,58 @@ spec:
               (sum(label_replace(vm_promscrape_scrape_pool_targets, "keda_target", "$1/$2", "scrape_job", "[^/]+/([^/]+)/(.+)/[0-9]+")) without(status,instance,pod) == 0)
               unless on(keda_target)
               (label_join(max by (exported_namespace, scaledObject) (keda_scaler_active), "keda_target", "/", "exported_namespace", "scaledObject") == 0)
+        # Upstream assumes every pod can move when a node fails. Per node X,
+        # this alerts when the pods that would have to move off X don't fit in
+        # what the other nodes have left. Pods that can't move don't need room:
+        # DaemonSet and static pods, pods labeled scheduling.home.arpa/node-bound
+        # (set by the label-node-bound-pods Kyverno policy, or by hand), and
+        # pods with a PVC on a StorageClass with that label (node-local ZFS).
+        # Pinned pods on the other nodes still use their capacity. CI and
+        # Renovate pods (best-effort priority classes) are left out entirely:
+        # every app can preempt them.
+        KubeMemoryOvercommit:
+          spec:
+            annotations:
+              summary: Cluster can't fit the memory requests of a failed node's pods.
+              description: >-
+                If node {{ $labels.node }} failed, the memory requests of its
+                pods that can move would exceed what the other nodes have left
+                by {{ $value | humanize1024 }}B.
+            expr: |
+              (
+                sum(
+                  max by (namespace, pod, container) (kube_pod_container_resource_requests{job="kube-state-metrics", resource="memory"})
+                  * on (namespace, pod) group_left () max by (namespace, pod) (kube_pod_status_phase{job="kube-state-metrics", phase=~"Pending|Running"} == 1)
+                  unless on (namespace, pod) kube_pod_info{job="kube-state-metrics", priority_class=~"ci-best-effort|ci-master-push|renovate-best-effort"}
+                )
+                - on () group_right ()
+                (
+                  sum by (node) (
+                    max by (namespace, pod, container, node) (kube_pod_container_resource_requests{job="kube-state-metrics", resource="memory"})
+                    * on (namespace, pod) group_left () max by (namespace, pod) (kube_pod_status_phase{job="kube-state-metrics", phase=~"Pending|Running"} == 1)
+                    and on (namespace, pod) (
+                      kube_pod_owner{job="kube-state-metrics", owner_kind=~"DaemonSet|Node"}
+                      or on (namespace, pod) kube_pod_labels{job="kube-state-metrics", label_scheduling_home_arpa_node_bound="true"}
+                      or on (namespace, pod) (
+                        kube_pod_spec_volumes_persistentvolumeclaims_info{job="kube-state-metrics"}
+                        * on (namespace, persistentvolumeclaim) group_left () max by (namespace, persistentvolumeclaim) (
+                          kube_persistentvolumeclaim_info{job="kube-state-metrics"}
+                          * on (storageclass) group_left () max by (storageclass) (kube_storageclass_labels{job="kube-state-metrics", label_scheduling_home_arpa_node_bound="true"})
+                        )
+                      )
+                    )
+                    unless on (namespace, pod) kube_pod_info{job="kube-state-metrics", priority_class=~"ci-best-effort|ci-master-push|renovate-best-effort"}
+                  )
+                  or 0 * sum by (node) (kube_node_status_allocatable{job="kube-state-metrics", resource="memory"})
+                )
+              )
+              - on (node)
+              (
+                sum(kube_node_status_allocatable{job="kube-state-metrics", resource="memory"})
+                - on () group_right ()
+                sum by (node) (kube_node_status_allocatable{job="kube-state-metrics", resource="memory"})
+              )
+              > 0
         RecordingRulesNoData:
           spec:
             expr: sum(vmalert_recording_rules_last_evaluation_samples{recording!~"cluster_quantile:scheduler_.+|kubevirt_vm_created_total|kubevirt_vmi_migration_data_total_bytes|kubevirt_vmi_guest_vcpu_queue|vmi:kubevirt_vmi_guest_queue_length:sum|vmi:kubevirt_vmi_gpu_.+|kubevirt_vmsnapshot_.+|.+:kubevirt_vmsnapshot_.+"}) without(id) < 1
