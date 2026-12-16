@@ -29,7 +29,7 @@
           version = "2.40.1";
           src = prev.fetchurl {
             url = "https://github.com/coder/coder/releases/download/v${version}/coder_${version}_linux_amd64.tar.gz";
-            hash = "sha256-tuopxRhURH51NLQ6sZ7M03484fZjk6Z8SsQlf3vf978=";
+            hash = "sha256-kE7U/9mCIYunM+BvKmKvltHWZ1+7j1dYzCTRXbHFO14=";
           };
         });
       })
