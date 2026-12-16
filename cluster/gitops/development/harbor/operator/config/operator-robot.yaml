@@ -1,8 +1,9 @@
 ---
 # The operator's own Harbor system robot, managed through the admin connection.
 # It writes the credentials the main connection (connection.yaml) signs in with.
-# Permissions: what the operator needs for projects, CI robots and retention
-# policies; the main connection's PermissionsSufficient condition reports gaps.
+# Permissions: what the operator needs for projects, CI robots, retention
+# policies and the scan-all schedule; the main connection's
+# PermissionsSufficient condition reports gaps.
 apiVersion: harbor.soliddowant.dev/v1alpha1
 kind: HarborSystemRobot
 metadata:
@@ -42,6 +43,11 @@ spec:
       action: update
     - resource: registry
       action: delete
+    # The nightly scan-all schedule (scan-all-schedule.yaml)
+    - resource: scan-all
+      action: read
+    - resource: scan-all
+      action: update
   projectPermissions:
     - projects:
         - "*"
