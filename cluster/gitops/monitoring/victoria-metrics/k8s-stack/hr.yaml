@@ -177,6 +177,29 @@ spec:
                 pods that can move would exceed what the other nodes have left
                 by {{ $value | humanize1024 }}B.
             expr: -node:memory_failover_headroom_bytes > 0
+        # Upstream, plus: skip pods in the best-effort priority classes (CI and
+        # Renovate). Their pods wait in the scheduling queue by design (mapgen's
+        # one-per-node queue alone held ~330 pods past 15m in 2 weeks); a stuck
+        # CI run is caught by its Tekton timeout instead. Keep the class list
+        # in sync with memory-failover-rules.yaml.
+        KubePodNotReady:
+          spec:
+            expr: |
+              (
+                sum by (namespace, pod, job, cluster) (
+                  max by (namespace, pod, job, cluster) (
+                    kube_pod_status_phase{job="kube-state-metrics", phase=~"Pending|Unknown"}
+                    or (
+                      (kube_pod_status_phase{job="kube-state-metrics", phase="Running"} == 1)
+                      and on (namespace, pod, cluster) (kube_pod_status_ready{job="kube-state-metrics", condition="true"} == 0)
+                    )
+                  )
+                  * on (namespace, pod, cluster) group_left ()
+                  topk by (namespace, pod, cluster) (1, max by (namespace, pod, owner_kind, cluster) (kube_pod_owner{owner_kind!="Job"}))
+                ) > 0
+              )
+              unless on (namespace, pod, cluster) (kube_pod_status_reason{job="kube-state-metrics", reason="SchedulingGated"} == 1)
+              unless on (namespace, pod) kube_pod_info{job="kube-state-metrics", priority_class=~"ci-best-effort|ci-master-push|renovate-best-effort"}
         RecordingRulesNoData:
           spec:
             expr: sum(vmalert_recording_rules_last_evaluation_samples{recording!~"cluster_quantile:scheduler_.+|kubevirt_vm_created_total|kubevirt_vmi_migration_data_total_bytes|kubevirt_vmi_guest_vcpu_queue|vmi:kubevirt_vmi_guest_queue_length:sum|vmi:kubevirt_vmi_gpu_.+|kubevirt_vmsnapshot_.+|.+:kubevirt_vmsnapshot_.+"}) without(id) < 1
