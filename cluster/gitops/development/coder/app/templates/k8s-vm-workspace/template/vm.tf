@@ -33,7 +33,7 @@ resource "kubectl_manifest" "root_datavolume" {
     metadata = {
       name        = local.root_dv_name
       namespace   = local.namespace
-      labels      = local.labels
+      labels      = local.disk_labels
       annotations = local.annotations
     }
     spec = {
