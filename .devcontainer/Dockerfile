@@ -58,7 +58,7 @@ COPY install-racadm.sh /tmp/install-racadm.sh
 RUN /tmp/install-racadm.sh
 
 # yq
-COPY --from=mikefarah/yq:4.54.3@sha256:7834187596ad56fd5a81436114e0b0b9dd54c91bb43946d1f7145b2be5f9c3d2 /usr/bin/yq /usr/local/bin/yq
+COPY --from=mikefarah/yq:4.55.1@sha256:fa87b3ad7c976c0bed64906caf15d7038da29b47d70259a613aa7694de6dc71b /usr/bin/yq /usr/local/bin/yq
 
 # age (pinned upstream release; post-quantum keys need >= v1.3.0)
 COPY --from=age /out/ /usr/local/bin/
