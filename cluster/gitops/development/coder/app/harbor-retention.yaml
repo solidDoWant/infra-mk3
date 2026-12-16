@@ -1,0 +1,24 @@
+---
+# The VM workspace base images (templates/k8s-vm-workspace/image) are ~2-4 GiB
+# each and every build adds a tag to both repositories, which filled the
+# project's 50 GiB quota. Keep the newest push (the one the template pins, also
+# tagged latest) and the one before it for rollback. Workspaces don't need
+# older ones: CDI imports the image once into each root disk. Limited to these
+# two repositories; the project also holds the Coder deployment's images.
+apiVersion: harbor.soliddowant.dev/v1alpha1
+kind: HarborRetentionPolicy
+metadata:
+  name: coder-vm-workspace-images
+spec:
+  projectRef:
+    name: coder
+  rules:
+    - template: latestPushedK
+      count: 2
+      repositories:
+        decoration: repoMatches
+        pattern: "nixos-workspace*"
+      tags:
+        decoration: matches
+        pattern: "**"
+  schedule: "0 0 4 * * *"
