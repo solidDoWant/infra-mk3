@@ -141,6 +141,22 @@
       ],
     },
     {
+      description: "konflate runs an unreleased main-branch image (development/konflate/app/hr.yaml) until the KONFLATE_SUPPLY release",
+      matchPackageNames: [
+        "ghcr.io/home-operations/konflate",
+        "ghcr.io/home-operations/charts/konflate",
+      ],
+      prBodyNotes: [
+        "⚠️ konflate's image is pinned to an unreleased `main` build for `KONFLATE_SUPPLY` (home-operations/konflate#783). If this PR moves the chart to 0.7.3 or later, remove the `image:` block from `development/konflate/app/hr.yaml` so the chart's own image is used, and remove this rule from `.github/renovate/safety.json5`.",
+      ],
+    },
+    {
+      description: "Don't follow konflate's main branch: the pin above is a stop-gap until 0.7.3, not a request for every main build",
+      matchPackageNames: ["ghcr.io/home-operations/konflate"],
+      matchCurrentValue: "main",
+      enabled: false,
+    },
+    {
       description: "Kyverno chart pinned (see kyverno/app/hr.yaml): 3.6.3+ breaks service: apiCall contexts until kyverno/kyverno#16047 ships",
       matchPackageNames: ["ghcr.io/kyverno/charts/kyverno"],
       allowedVersions: "/^3\\.6\\.[0-2]$/",
