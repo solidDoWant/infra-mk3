@@ -72,8 +72,10 @@ spec:
           with 0 discovered targets. It is likely a misconfiguration. Please follow https://docs.victoriametrics.com/victoriametrics/vmagent/#debugging-scrape-targets
           to troubleshoot the scraping config.
         summary: Vmagent has scrape_pool with 0 configured/discovered targets
-      expr: sum(vm_promscrape_scrape_pool_targets) without(status,instance,pod) ==
-        0
+      expr: |
+        (sum(label_replace(vm_promscrape_scrape_pool_targets, "keda_target", "$1/$2", "scrape_job", "[^/]+/([^/]+)/(.+)/[0-9]+")) without(status,instance,pod) == 0)
+        unless on(keda_target)
+        (label_join(max by (exported_namespace, scaledObject) (keda_scaler_active), "keda_target", "/", "exported_namespace", "scaledObject") == 0)
       for: 30m
       labels:
         severity: warning
