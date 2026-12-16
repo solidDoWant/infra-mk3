@@ -25,6 +25,16 @@ locals {
     "com.coder.user.username"    = data.coder_workspace_owner.me.name
   }
 
+  # Labels for the two disk PVCs only (not local.labels: those are also the VM
+  # pod template's labels and the netpol selector). The kubelet can't see the
+  # guest filesystem on these disks: it reports space ever written and not yet
+  # trimmed, which reaches ~100% between the guest's fstrim runs however full the
+  # guest really is. excluded_from_alerts drops them from upstream's
+  # KubePersistentVolumeFillingUp rules (kube-state-metrics exports the label).
+  disk_labels = merge(local.labels, {
+    "excluded_from_alerts" = "true"
+  })
+
   annotations = {
     "com.coder.user.email" = data.coder_workspace_owner.me.email
     # k8tz injects a timezone init container / env; the VM manages its own clock,
@@ -327,7 +337,7 @@ resource "kubernetes_persistent_volume_claim_v1" "persistent" {
   metadata {
     name        = "${local.name}-persistent"
     namespace   = local.namespace
-    labels      = local.labels
+    labels      = local.disk_labels
     annotations = local.annotations
   }
 

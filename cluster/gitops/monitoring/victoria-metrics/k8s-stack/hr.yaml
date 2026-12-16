@@ -626,6 +626,9 @@ spec:
         - nodes=[kubevirt.io/schedulable]
         # Node-local storage classes (KubeMemoryOvercommit).
         - storageclasses=[scheduling.home.arpa/node-bound]
+        # Upstream's KubePersistentVolumeFillingUp skips PVCs labeled
+        # excluded_from_alerts=true (Coder VM workspace disks).
+        - persistentvolumeclaims=[excluded_from_alerts]
       replicas: 2
       podDisruptionBudget:
         minAvailable: 1

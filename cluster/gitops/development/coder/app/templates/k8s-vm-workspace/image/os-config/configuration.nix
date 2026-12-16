@@ -313,6 +313,14 @@
     };
   };
 
+  # Both disks are thin-provisioned Ceph volumes: deleted data keeps using Ceph
+  # space (x3 replicas) until fstrim discards it. The NixOS default is weekly,
+  # and a busy workspace churns tens of GiB in that time.
+  services.fstrim = {
+    enable = true;
+    interval = "daily";
+  };
+
   # https://nixos.wiki/wiki/FAQ/When_do_I_update_stateVersion
   system.stateVersion = "25.05";
 }
