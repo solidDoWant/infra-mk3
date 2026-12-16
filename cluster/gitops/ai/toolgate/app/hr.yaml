@@ -166,6 +166,9 @@ spec:
             labels:
               # Pushes Claude Code's usage metrics to VictoriaMetrics.
               endpoints.netpols.home.arpa/time-series-writer: "true"
+              # Calls konflate's MCP endpoint through the KEDA HTTP add-on
+              # interceptor (catalog/konflate.yaml).
+              endpoints.netpols.home.arpa/scale-from-zero-client: "true"
           containers:
             gateway:
               resources:

@@ -14,6 +14,11 @@ spec:
     - hosts:
         - konflate.${SECRET_PUBLIC_DOMAIN_NAME}
         - konflate-webhook.${SECRET_PUBLIC_DOMAIN_NAME}
+        # In-cluster callers (toolgate's MCP gateway), via on-demand-service.yaml
+        - konflate-on-demand.development.svc.cluster.local
+        - konflate-on-demand.development.svc
+        - konflate-on-demand.development
+        - konflate-on-demand
   # Required by the API. Unused for scaling decisions here: the ScaledObject
   # pins 1 replica, and any in-flight request (including the UI's websocket)
   # keeps it active.
