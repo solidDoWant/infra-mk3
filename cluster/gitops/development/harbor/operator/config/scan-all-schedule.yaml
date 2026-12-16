@@ -1,0 +1,16 @@
+---
+# Harbor never retries a failed scan: an image whose scan failed (for example
+# while Trivy's vulnerability DB was unavailable) keeps no result, and projects
+# that prevent vulnerable images then block it. Scanning everything again each
+# night gives those images a result. Harbor's job service runs the cron in its
+# own time zone.
+apiVersion: harbor.soliddowant.dev/v1alpha1
+kind: HarborScanAllSchedule
+metadata:
+  name: nightly
+spec:
+  connectionRef:
+    name: harbor
+  type: Custom
+  # Seconds first: 03:30 every day, off-peak.
+  schedule: "0 30 3 * * *"
