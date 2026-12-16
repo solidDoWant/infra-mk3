@@ -15,6 +15,19 @@
 
 **Summary**: Use `ceph-block` by default for application data. Use NFS for media/large shared data. Only use the others when there's a hard requirement.
 
+**Node-local storage classes must carry the node-bound label.** Any new StorageClass whose volumes live on a single node (a dedicated `zfs-openebs` class, or any other local provisioner) needs this label:
+
+```yaml
+metadata:
+  name: <app>
+  labels:
+    # Volumes live on one node's ZFS pool, so pods using them can't move to
+    # another node. KubeMemoryOvercommit reads this (via kube-state-metrics).
+    scheduling.home.arpa/node-bound: "true"
+```
+
+The `KubeMemoryOvercommit` alert uses it to tell which pods can't be rescheduled when their node fails. Without it, the app's memory counts as needing room on the other nodes and the alert can fire falsely. Network storage classes (Ceph, NFS) must not carry it. Pods pinned in their own spec (a `kubernetes.io/hostname` nodeSelector or single-node affinity) are labeled automatically by the `label-node-bound-pods` Kyverno policy.
+
 **Exceptions — do not use `ceph-block` for:**
 - **PostgreSQL**: Uses a dedicated `zfs-openebs` storage class (configured by the `cluster/charts/postgres/cluster` chart). CNPG manages its own replication, so local ZFS storage is correct — Ceph replication would be redundant.
 - **Dragonfly**: Does not use persistent storage at all. It is an in-memory cache; data is ephemeral by design.

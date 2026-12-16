@@ -25,6 +25,9 @@ spec:
   # VM-level isolation: the pods run package-manager hooks and tools
   # downloaded at run time.
   runtimeClassName: kata
+  # Best effort like CI: apps can preempt these pods
+  # (ci/tekton/app/ci-best-effort-priority.yaml).
+  priorityClassName: ci-best-effort
   metadata:
     annotations:
       # k8tz's timezone mounts break kata pods (Ubuntu-based image).

@@ -3,6 +3,10 @@ apiVersion: storage.k8s.io/v1
 kind: StorageClass
 metadata:
   name: postgres
+  labels:
+    # Volumes live on one node's ZFS pool, so pods using them can't move to
+    # another node. KubeMemoryOvercommit reads this (via kube-state-metrics).
+    scheduling.home.arpa/node-bound: "true"
 allowVolumeExpansion: true
 parameters:
   poolname: ${LOCAL_ZFS_POOL_NAME}/openebs/postgres
