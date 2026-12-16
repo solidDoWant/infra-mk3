@@ -31,6 +31,11 @@ spec:
 
     config:
       repo: github://solidDoWant/infra-mk3
+      # The folder holding the root Kustomization (infra-mk3). From the repo
+      # root, flate finds two clusters (cluster/gitops and flux-sources' folder)
+      # and konflate refuses to pick one; from cluster/gitops, it treats every
+      # top-level folder as its own cluster.
+      clusterPath: cluster/gitops/flux-system/flux/cluster
       # Only PRs from these authors are listed and rendered; drafts wait until
       # they're marked ready.
       prFilterExpr: >-
