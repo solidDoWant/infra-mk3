@@ -1,10 +1,10 @@
 ---
 # Default for every CI pod (default-pod-template in tektonconfig.yaml, which is
-# why it lives here: it exists before the template references it) and for the
-# Renovate jobs. Below every app (no class = 0), so apps can preempt these pods
-# when memory is short, e.g. after a node failure; a run can be killed mid-build
-# and need a rerun. It never evicts anything itself. KubeMemoryOvercommit leaves
-# pods in this class out, since apps can always take their memory back.
+# why it lives here: it exists before the template references it). Below every
+# app (no class = 0), so apps can preempt these pods when memory is short, e.g.
+# after a node failure; a run can be killed mid-build and need a rerun. It never
+# evicts anything itself. KubeMemoryOvercommit leaves pods in this class out,
+# since apps can always take their memory back.
 apiVersion: scheduling.k8s.io/v1
 kind: PriorityClass
 metadata:
@@ -12,4 +12,4 @@ metadata:
 value: -1000
 preemptionPolicy: Never
 globalDefault: false
-description: Best-effort CI and Renovate pods; apps preempt them, they never preempt.
+description: Best-effort CI pods; apps preempt them, they never preempt.
