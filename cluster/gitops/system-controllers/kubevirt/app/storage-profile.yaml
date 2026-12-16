@@ -1,0 +1,15 @@
+---
+# CDI creates a StorageProfile per storage class and fills in access and volume
+# modes only for provisioners it knows. Rook's CSI drivers here are prefixed with
+# the operator namespace (storage.cephfs.csi.ceph.com), which CDI doesn't
+# recognize, so this sets them for the VM disk class. CDI owns status; spec is
+# for the user.
+apiVersion: cdi.kubevirt.io/v1beta1
+kind: StorageProfile
+metadata:
+  name: ssd-replicated-filesystem
+spec:
+  claimPropertySets:
+    - accessModes:
+        - ReadWriteMany
+      volumeMode: Filesystem

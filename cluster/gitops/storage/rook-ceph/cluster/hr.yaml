@@ -466,6 +466,11 @@ spec:
         storageClass:
           enabled: true
           name: ssd-replicated-filesystem
+          annotations:
+            # KubeVirt/CDI default for VM disks (DataVolumes without a
+            # storageClassName). RWX for live migration; CDI's access modes for
+            # it are set in system-controllers/kubevirt/app/storage-profile.yaml.
+            storageclass.kubevirt.io/is-default-virt-class: "true"
           pool: ssd-replicated-filesystem-data0
           reclaimPolicy: Delete
           volumeBindingMode: Immediate

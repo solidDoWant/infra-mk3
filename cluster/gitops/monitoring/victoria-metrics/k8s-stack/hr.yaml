@@ -503,6 +503,12 @@ spec:
           # Adding the same label on every single metric doesn't add any information
           - action: labeldrop
             regex: prometheus
+          # CDI reports a StorageProfile for every storage class, and
+          # CDIStorageProfilesIncomplete fires for each one without access
+          # modes. Only VM disk classes need them, so keep this series for
+          # those only (both CDI alerts read it). Add new VM classes here.
+          - action: drop
+            if: '{__name__="kubevirt_cdi_storageprofile_info", storageclass!~"ssd-replicated-filesystem"}'
         remoteWrite:
           # The chart value does not match the architecture diagram here: https://docs.victoriametrics.com/cluster-victoriametrics/
           # or here: https://docs.victoriametrics.com/operator/resources/vmcluster/
