@@ -43,6 +43,10 @@ spec:
       # Explicit, though it's the default: fork PRs could point the render at
       # arbitrary chart sources.
       renderForkPrs: false
+      # Read-only MCP endpoint at /mcp (list PRs, summaries, rendered diffs),
+      # used by toolgate (ai/toolgate/catalog/konflate.yaml) through
+      # konflate-on-demand. Triggers no render or GitHub write.
+      mcp: true
       # One PR render at a time: renders take longer, but peak memory is one
       # render's worth.
       maxDiffConcurrency: 1

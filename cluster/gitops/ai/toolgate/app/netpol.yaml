@@ -77,6 +77,16 @@ specs:
           - ports:
               - port: "5000"
                 protocol: TCP
+      # Remote MCP server: konflate's /mcp (catalog/konflate.yaml), through the
+      # KEDA HTTP add-on interceptor, which wakes konflate from zero first.
+      - toEndpoints:
+          - matchLabels:
+              io.kubernetes.pod.namespace: system-controllers
+              endpoints.netpols.home.arpa/scale-from-zero-proxy: "true"
+        toPorts:
+          - ports:
+              - port: "8080"
+                protocol: TCP
       # Claude Code's usage metrics (OTLP), to VictoriaMetrics' load balancer
       - toEndpoints:
           - matchLabels:

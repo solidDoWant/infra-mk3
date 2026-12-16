@@ -1,0 +1,37 @@
+---
+# konflate's built-in MCP server (read-only): the open Flux PRs it tracks,
+# each PR's rendered-diff summary (resources changed, cautions, image
+# changes, render failures) and the rendered YAML diff.
+# https://github.com/home-operations/konflate
+#
+# toolgate starts nothing: it calls konflate's /mcp through konflate-on-demand
+# (development/konflate/app/on-demand-service.yaml), the KEDA HTTP add-on
+# interceptor, which wakes konflate from zero (about 15s).
+#
+# No `scope` and no headers: konflate has no per-user data, so everyone
+# shares one connection.
+apiVersion: toolgate.soliddowant.dev/v1alpha1
+kind: MCPServerTemplate
+metadata:
+  name: konflate
+spec:
+  description: >-
+    konflate: rendered diffs of open infra-mk3 Flux PRs. List PRs, read a
+    PR's summary (resources changed, cautions, image changes) and its
+    rendered YAML diff. Read-only.
+  # toolgate pings the server every 30s while any session has it turned on,
+  # and each ping keeps konflate awake (4Gi reserved). Stop soon after the
+  # last session turns it off, so konflate can scale back to zero; a later
+  # call only waits for konflate to wake again.
+  idleStop: 2m
+  access:
+    # Same group as konflate's own UI (authentik-konflate-application-blueprint.yaml).
+    groups:
+      - Konflate access
+    # Usable from any signed-in machine, attested or not.
+    environments: any
+  remote:
+    url: http://konflate-on-demand.development.svc.cluster.local:8080/mcp
+    # Covers a wake from zero, which holds the first request in the
+    # interceptor while konflate starts.
+    timeout: 60s
