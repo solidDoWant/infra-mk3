@@ -1,0 +1,21 @@
+---
+# Runs only the PFC part of setup.yaml ("Configure PFC on the node LAGs"), for
+# the maintenance window. Keep the vars in sync with setup.yaml's "Configure
+# Kubernetes node ports" play.
+#
+#   Dry run (read-only checks run, configuration is printed, not sent):
+#     ansible-playbook remote/switches/sx6036/pfc.yaml -e sx6036_print_only=true
+#   Apply:
+#     ansible-playbook remote/switches/sx6036/pfc.yaml
+#   Undo (converges back to the factory DCB/LLDP settings):
+#     ansible-playbook remote/switches/sx6036/pfc.yaml -e pfc_enabled=false
+- name: Configure PFC on the Kubernetes node LAGs
+  hosts: sx6036
+  gather_facts: false
+  roles:
+    - role: ../../roles/sx6036/configure-node-pfc
+      vars:
+        pfc_node_ports:
+          - 9
+          - 10
+        pfc_node_count: 4

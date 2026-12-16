@@ -1,0 +1,16 @@
+---
+# From pfc_out_lacp_now ("show interfaces port-channel summary"), sets
+# pfc_lag_line to Po<pfc_check_lag>'s row and pfc_lag_ok to whether the LAG is
+# up with both members bundled, e.g. "1 Po1(U)  LACP  Eth1/9/1(P) Eth1/10/1(P)".
+- name: Parse Po{{ pfc_check_lag }}'s row
+  ansible.builtin.set_fact:
+    pfc_lag_line: >-
+      {{ pfc_out_lacp_now | regex_search("(?m)^\s*\d+\s+Po" ~ pfc_check_lag ~ "\(.*$") | default("", true) }}
+
+- name: Check Po{{ pfc_check_lag }}'s row
+  ansible.builtin.set_fact:
+    pfc_lag_ok: >-
+      {{
+        pfc_lag_line is search("Po" ~ pfc_check_lag ~ "\(U\)") and
+        pfc_lag_line | regex_findall("Eth\S+\(P\)") | length == 2
+      }}

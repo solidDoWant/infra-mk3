@@ -1,0 +1,23 @@
+---
+- name: Turn PFC mode {{ "on" if pfc_mode_on else "off" }} on Po{{ pfc_lag }}
+  ansible.builtin.include_role:
+    name: ../../roles/sx6036/run-command
+  vars:
+    sx6036_timeout: "{{ pfc_cli_timeout }}"
+    sx6036_fail_on_error: true
+    sx6036_commands:
+      - interface port-channel {{ pfc_lag }}
+      - "{{ 'dcb priority-flow-control mode on' if pfc_mode_on else 'no dcb priority-flow-control mode' }}"
+      - exit
+
+- name: Wait for Po{{ pfc_lag }} to settle
+  ansible.builtin.pause:
+    seconds: "{{ pfc_settle_seconds }}"
+  when:
+    - not sx6036_print_only
+    - pfc_lag in pfc_lags_up
+
+- name: Check Po{{ pfc_lag }}
+  ansible.builtin.include_tasks: check-lag.yaml
+  vars:
+    pfc_check_lag: "{{ pfc_lag }}"

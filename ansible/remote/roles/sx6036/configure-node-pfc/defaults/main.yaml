@@ -1,0 +1,45 @@
+---
+# true: Ceph's priority gets its own lossless traffic class on the node LAGs.
+# false: converge back to the factory DCB/LLDP settings (the rollback). Both
+# directions only send what differs from the switch's current state.
+pfc_enabled: true
+# Node LAGs, as created by "Configure Kubernetes node ports" in setup.yaml:
+# Po<n> = Eth1/<port>/<n> for each port.
+pfc_node_ports:
+  - 9
+  - 10
+pfc_node_count: 4
+# Ceph's priority. Must match the OSD pod annotation in
+# cluster/gitops/storage/rook-ceph/cluster/hr.yaml.
+pfc_priority: 3
+pfc_lossless_tc: 1
+# TC0 / TC1 / TC2 / TC3 shares when a port is saturated. Unused share goes to
+# the other classes. TC2/TC3 only carry traffic if the remap is off.
+pfc_ets_bandwidth:
+  - 60
+  - 30
+  - 5
+  - 5
+# Map Ceph's priority to TC1 and every other priority to TC0 on the node LAGs.
+# The defaults put 2/3 in TC1, and Linux sets priority 2 (and 4/6) from some
+# TOS values. If the switch rejects the remap on a port-channel, set this to
+# false: priority 2 then shares TC1 with Ceph, without being paused.
+pfc_priority_remap: true
+# Seconds to wait after each per-port change on a LAG that's up, before
+# checking it. Fast LACP is 1s, and each X710 port briefly suspends transmit
+# while it applies a new DCB config. LLDP's default interval is 30s.
+pfc_settle_seconds: 30
+pfc_lldp_settle_seconds: 45
+# Data-path check after LLDP/DCBX comes up on a node member (LAGs that were
+# up at the start only): over the settle window the port must still receive
+# at least this many unicast frames, and discards + errors must stay under
+# this share of them. Normal bursts reach ~1% on these ports (2026-11-30); a
+# switch rejecting the tagged frames would discard close to 100%.
+pfc_datapath_min_unicast: 1000
+pfc_datapath_max_loss_ratio: 0.1
+# Seconds before a CLI session is killed. A rejected command can leave the
+# CLI waiting instead of returning.
+pfc_cli_timeout: 120
+# Where to save `show running-config` before changing anything. It contains
+# password hashes, so it's kept out of the repo.
+pfc_backup_dir: ~/.cache/infra-mk3/switch-01

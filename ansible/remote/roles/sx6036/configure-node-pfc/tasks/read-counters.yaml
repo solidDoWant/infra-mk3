@@ -1,0 +1,22 @@
+---
+# Sets pfc_counters[pfc_counters_key] to Eth<pfc_member>'s Rx unicast, discard
+# and error counts from "show interfaces ethernet <port> counters".
+- name: Read the counters on Eth{{ pfc_member }}
+  ansible.builtin.include_role:
+    name: ../../roles/sx6036/run-command
+  vars:
+    sx6036_timeout: "{{ pfc_cli_timeout }}"
+    sx6036_fail_on_error: true
+    sx6036_configure_terminal: false
+    sx6036_commands:
+      - show interfaces ethernet {{ pfc_member }} counters
+    output_var: pfc_out_counters
+
+- name: Parse the counters on Eth{{ pfc_member }}
+  ansible.builtin.include_tasks: parse-counters.yaml
+
+- name: Require the counters on Eth{{ pfc_member }} to parse
+  ansible.builtin.assert:
+    that: pfc_counters[pfc_counters_key].values() | min >= 0
+    fail_msg: >-
+      Couldn't read the Rx unicast/discard/error counters on Eth{{ pfc_member }}.

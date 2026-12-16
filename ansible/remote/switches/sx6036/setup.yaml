@@ -262,6 +262,16 @@
           loop: "{{ ports | product(query('sequence', 'start=1 end=4') | map('int')) | list }}"
           loop_control:
             extended: true
+    # Lossless class for Ceph on the node LAGs (#924). Only sends what differs
+    # from the switch's state, and changes node ports one at a time. pfc.yaml
+    # runs just this part. To undo it, set pfc_enabled: false (here and in
+    # pfc.yaml) so later runs don't turn it back on.
+    - name: Configure PFC on the node LAGs
+      ansible.builtin.include_role:
+        name: ../../roles/sx6036/configure-node-pfc
+      vars:
+        pfc_node_ports: "{{ ports }}"
+        pfc_node_count: "{{ node_count }}"
 
 - name: Configure device ports
   hosts: sx6036

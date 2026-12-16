@@ -1,0 +1,12 @@
+---
+# Adds pfc_out_counters (Rx counters) to pfc_counters[pfc_counters_key].
+# The Rx block comes before the Tx block, so the first match of each is Rx.
+- name: Parse the counters on Eth{{ pfc_member }}
+  ansible.builtin.set_fact:
+    pfc_counters: >-
+      {{ pfc_counters | default({}) | combine({pfc_counters_key: {
+        "unicast": (pfc_out_counters | regex_findall("(\d+)\s+unicast packets") + ["-1"]) | first | int,
+        "discard": (pfc_out_counters | regex_findall("(\d+)\s+discard packets") + ["-1"]) | first | int,
+        "error": (pfc_out_counters | regex_findall("(\d+)\s+error packets") + ["-1"]) | first | int,
+      }}) }}
+
