@@ -1,0 +1,67 @@
+---
+# How much memory each node's failure would leave unplaced, by requests. Feeds
+# the KubeMemoryOvercommit override in hr.yaml (defaultRules); graph
+# node:memory_failover_headroom_bytes to see how close the cluster gets.
+#
+# A pod is pinned to its node when it can't be rescheduled elsewhere if the
+# node fails: DaemonSet and static pods, pods labeled
+# scheduling.home.arpa/node-bound=true (the label-node-bound-pods Kyverno
+# policy, or set by hand), and pods with a PVC on a StorageClass carrying that
+# label (node-local ZFS). Pods in the best-effort priority classes (CI and
+# Renovate) are left out everywhere: every app can preempt them. Add any new
+# best-effort class to both regexes.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: memory-failover
+spec:
+  groups:
+    - name: memory-failover
+      rules:
+        # Memory requests of Pending and Running pods outside the best-effort
+        # classes.
+        - record: cluster:kube_pod_memory_requests_without_best_effort:sum
+          expr: |
+            sum(
+              max by (namespace, pod, container) (kube_pod_container_resource_requests{job="kube-state-metrics", resource="memory"})
+              * on (namespace, pod) group_left () max by (namespace, pod) (kube_pod_status_phase{job="kube-state-metrics", phase=~"Pending|Running"} == 1)
+              unless on (namespace, pod) kube_pod_info{job="kube-state-metrics", priority_class=~"ci-best-effort|ci-master-push|renovate-best-effort"}
+            )
+
+        # The part of the above pinned to each node. Every node gets a series,
+        # 0 when nothing is pinned to it.
+        - record: node:kube_pod_memory_requests_pinned:sum
+          expr: |
+            sum by (node) (
+              max by (namespace, pod, container, node) (kube_pod_container_resource_requests{job="kube-state-metrics", resource="memory"})
+              * on (namespace, pod) group_left () max by (namespace, pod) (kube_pod_status_phase{job="kube-state-metrics", phase=~"Pending|Running"} == 1)
+              and on (namespace, pod) (
+                kube_pod_owner{job="kube-state-metrics", owner_kind=~"DaemonSet|Node"}
+                or on (namespace, pod) kube_pod_labels{job="kube-state-metrics", label_scheduling_home_arpa_node_bound="true"}
+                or on (namespace, pod) (
+                  kube_pod_spec_volumes_persistentvolumeclaims_info{job="kube-state-metrics"}
+                  * on (namespace, persistentvolumeclaim) group_left () max by (namespace, persistentvolumeclaim) (
+                    kube_persistentvolumeclaim_info{job="kube-state-metrics"}
+                    * on (storageclass) group_left () max by (storageclass) (kube_storageclass_labels{job="kube-state-metrics", label_scheduling_home_arpa_node_bound="true"})
+                  )
+                )
+              )
+              unless on (namespace, pod) kube_pod_info{job="kube-state-metrics", priority_class=~"ci-best-effort|ci-master-push|renovate-best-effort"}
+            )
+            or 0 * sum by (node) (kube_node_status_allocatable{job="kube-state-metrics", resource="memory"})
+
+        # If this node failed: what the other nodes have left after the
+        # requests that would have to fit on them (everything except what's
+        # pinned to this node). Negative means pods would stay Pending.
+        - record: node:memory_failover_headroom_bytes
+          expr: |
+            (
+              sum(kube_node_status_allocatable{job="kube-state-metrics", resource="memory"})
+              - on () group_right ()
+              sum by (node) (kube_node_status_allocatable{job="kube-state-metrics", resource="memory"})
+            )
+            - on (node)
+            (
+              scalar(cluster:kube_pod_memory_requests_without_best_effort:sum)
+              - node:kube_pod_memory_requests_pinned:sum
+            )

@@ -152,6 +152,19 @@ spec:
               (sum(label_replace(vm_promscrape_scrape_pool_targets, "keda_target", "$1/$2", "scrape_job", "[^/]+/([^/]+)/(.+)/[0-9]+")) without(status,instance,pod) == 0)
               unless on(keda_target)
               (label_join(max by (exported_namespace, scaledObject) (keda_scaler_active), "keda_target", "/", "exported_namespace", "scaledObject") == 0)
+        # Upstream assumes every pod can move when a node fails. This alerts per
+        # node when the pods that would have to move off it don't fit in what
+        # the other nodes have left, ignoring pods pinned to it and best-effort
+        # CI/Renovate pods. See memory-failover-rules.yaml.
+        KubeMemoryOvercommit:
+          spec:
+            annotations:
+              summary: Cluster can't fit the memory requests of a failed node's pods.
+              description: >-
+                If node {{ $labels.node }} failed, the memory requests of its
+                pods that can move would exceed what the other nodes have left
+                by {{ $value | humanize1024 }}B.
+            expr: -node:memory_failover_headroom_bytes > 0
         RecordingRulesNoData:
           spec:
             expr: sum(vmalert_recording_rules_last_evaluation_samples{recording!~"cluster_quantile:scheduler_.+|kubevirt_vm_created_total|kubevirt_vmi_migration_data_total_bytes|kubevirt_vmi_guest_vcpu_queue|vmi:kubevirt_vmi_guest_queue_length:sum|vmi:kubevirt_vmi_gpu_.+|kubevirt_vmsnapshot_.+|.+:kubevirt_vmsnapshot_.+"}) without(id) < 1

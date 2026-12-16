@@ -31,18 +31,12 @@ spec:
         severity: warning
     - alert: KubeMemoryOvercommit
       annotations:
-        description: Cluster {{ $labels.cluster }} has overcommitted memory resource
-          requests for Pods by {{ $value | humanize }} bytes and cannot tolerate node
-          failure.
+        description: If node {{ $labels.node }} failed, the memory requests of its
+          pods that can move would exceed what the other nodes have left by {{ $value
+          | humanize1024 }}B.
         runbook_url: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubememoryovercommit
-        summary: Cluster has overcommitted memory resource requests.
-      expr: (((sum(namespace_memory:kube_pod_container_resource_requests:sum) by(cluster)
-        - sum(kube_node_status_allocatable{job="kube-state-metrics",resource="memory"})
-        by(cluster)) > 0) and (count(max(kube_node_role{job="kube-state-metrics",role="control-plane"})
-        by(cluster,node)) by(cluster) < 3)) or ((sum(namespace_memory:kube_pod_container_resource_requests:sum)
-        by(cluster) - ((sum(kube_node_status_allocatable{job="kube-state-metrics",resource="memory"})
-        by(cluster) - max(kube_node_status_allocatable{job="kube-state-metrics",resource="memory"})
-        by(cluster)) > 0)) > 0)
+        summary: Cluster can't fit the memory requests of a failed node's pods.
+      expr: -node:memory_failover_headroom_bytes > 0
       for: 10m
       labels:
         severity: warning
