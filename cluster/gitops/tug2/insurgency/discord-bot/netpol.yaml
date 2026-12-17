@@ -57,6 +57,17 @@ specs:
           - ports:
               - port: "5432"
                 protocol: TCP
+      # The trace bucket (s3.<domain>) through the internal gateway, for
+      # map_playback's movement
+      - toEndpoints:
+          - matchLabels:
+              io.kubernetes.pod.namespace: networking
+              app.kubernetes.io/name: ingress-gateways
+              gateway.networking.k8s.io/gateway-name: internal-gateway
+        toPorts:
+          - ports:
+              - port: "443"
+                protocol: TCP
       # A2S queries to the game servers, for live server state
       - toEndpoints:
           - matchLabels:
