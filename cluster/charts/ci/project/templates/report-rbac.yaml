@@ -1,9 +1,11 @@
 ---
-# The report task (ci-tools' ci-report, as the ci-report ServiceAccount) reads
-# the step log of the run's ci pod to give each failed stage's check run its
-# failing tests and the end of its log: the stages result Tekton hands over is
-# cut to ~1.5 KiB, which leaves a failed stage a few characters. Reads only:
-# no secrets, no writes, this namespace only.
+# The report tasks (ci-tools' ci-report, as the ci-report ServiceAccount) read
+# the step log of the run's ci pod. report gives each failed stage's check run
+# its failing tests and the end of its log: the stages result Tekton hands
+# over is cut to ~1.5 KiB, which leaves a failed stage a few characters.
+# report-live follows the log as the run goes on, to give each stage its check
+# run as it ends, and gets the pod to see when its step starts and ends.
+# Reads only: no secrets, no writes, this namespace only.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -15,6 +17,7 @@ rules:
     resources:
       - pods
     verbs:
+      - get
       - list
   - apiGroups:
       - ""
@@ -37,8 +40,9 @@ subjects:
     name: ci-report
     namespace: {{ include "ci-project.namespace" . }}
 ---
-# Only the report task's pod may reach the API server (the builds policy has
-# no such rule, and the build pods mount no token).
+# Only the report tasks' pods may reach the API server (the builds policy has
+# no such rule, and the build pods mount no token). report-live follows the ci
+# pod's step log while the run goes on.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -47,8 +51,12 @@ metadata:
 specs:
   - description: report-kube-api
     endpointSelector:
-      matchLabels:
-        tekton.dev/pipelineTask: report
+      matchExpressions:
+        - key: tekton.dev/pipelineTask
+          operator: In
+          values:
+            - report
+            - report-live
     egress:
       - toEntities:
           - kube-apiserver

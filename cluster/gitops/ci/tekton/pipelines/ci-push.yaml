@@ -2,13 +2,15 @@
 # The shared master push Pipeline of the agent projects (container
 # images/ci-tools has the design and ci.yaml's format). A project's
 # .tekton/push.yaml runs it like ci-pull-request, without
-# pull_request_number, with taskRunSpecs that run `report` as ci-report and
-# size the `ci` task's dind sidecar.
+# pull_request_number, with taskRunSpecs that run `report-live` and `report`
+# as ci-report and size the `ci` task's dind sidecar.
 #
 # ci clones the commit and runs every push stage, then trims the build's
 # caches (the golden cache promoter keeps the volume of a successful master
-# push for the next builds). report gives each stage a check run and fails
-# the run when one failed; it runs as ci-report and runs no repository code.
+# push for the next builds). report-live, beside ci, gives each stage a
+# check run as it ends; report then gives each stage its full check run and
+# fails the run when one failed. Both run as ci-report and run no repository
+# code.
 apiVersion: tekton.dev/v1
 kind: Pipeline
 metadata:
@@ -58,6 +60,55 @@ spec:
       workspaces:
         - name: source
           workspace: source
+    # Gives each stage its check run as the stage ends, from the ci pod's
+    # step log (ci-report follow), and when the ci pod dies before the run
+    # ends (then Tekton skips report) marks the stages that never ended. It
+    # runs as ci-report (the PipelineRun's taskRunSpecs) and runs no
+    # repository code. It never fails the run: run as another ServiceAccount
+    # it has no token and exits at once. No time limit of its own (the task
+    # default is 1h): it lasts as long as the ci pod, bounded by the run's.
+    - name: report-live
+      timeout: 0s
+      params:
+        - name: image
+          value: $(params.ci-tools-image)
+        - name: repo
+          value: $(params.repo)
+        - name: revision
+          value: $(params.revision)
+      taskSpec:
+        params:
+          - name: image
+            type: string
+          - name: repo
+            type: string
+          - name: revision
+            type: string
+        steps:
+          - name: report-live
+            image: $(params.image)
+            onError: continue
+            computeResources:
+              requests:
+                cpu: 10m
+                memory: 128Mi
+              limits:
+                memory: 128Mi
+            env:
+              - name: CI_REPO
+                value: $(params.repo)
+              - name: CI_REVISION
+                value: $(params.revision)
+              - name: CI_PIPELINERUN
+                value: $(context.pipelineRun.name)
+              - name: DETAILS_URL
+                valueFrom:
+                  fieldRef:
+                    fieldPath: metadata.annotations['pipelinesascode.tekton.dev/log-url']
+            command:
+              - /ci-tools/bin/ci-report
+            args:
+              - follow
   finally:
     - name: report
       params:

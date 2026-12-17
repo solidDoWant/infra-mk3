@@ -118,6 +118,13 @@ check '.[] | select(.name == "slow") | .result == "failed" and (.report | contai
 check '.[] | select(.name == "later") | .result == "failed" and (.report | contains("not started"))' "later is not failed as not started"
 grep -q '^::: stage-table: fast wall 1 s, cpu 2 s, peak 3 MiB$' "$dir/out.log" || fail "the step log lacks fast's stage-table line"
 grep -q 'stops the stages\|are stopped, before the run' "$dir/out.log" || fail "the step log does not say when the stages stop"
+# The live report's lines: one nonce, the stage list, then each stage once.
+nonce=$(sed -n 's/^::: ci-stages \([0-9a-f]\{24\}\) start$/\1/p' "$dir/out.log")
+[ -n "$nonce" ] || fail "the step log lacks the live report's start line"
+grep -qx "::: ci-stages $nonce stages fast slow later" "$dir/out.log" || fail "the step log lacks the stage list"
+for want in "fast passed" "slow failed" "later failed"; do
+	[ "$(grep -c "^::: ci-stages $nonce stage ${want} [0-9]* [0-9]*$" "$dir/out.log")" = 1 ] || { cat "$dir/out.log"; fail "the step log lacks one '${want}' line"; }
+done
 
 # Without CI_RUN_LIMITS nothing is stopped: fast passes and keeps its line.
 sed -i '/slow:/,/run: slow/d; /later:/,/last: true/d' "$WS/src/ci.yaml"

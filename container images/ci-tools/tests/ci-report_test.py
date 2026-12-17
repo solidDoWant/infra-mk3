@@ -187,5 +187,143 @@ class CiReportTest(unittest.TestCase):
         self.assertIn("refused by the fake", result.stderr)
 
 
+NONCE = "0123456789abcdef01234567"
+OTHER = "ffffffffffffffffffffffff"
+
+
+class FakeLiveKube(http.server.BaseHTTPRequestHandler):
+    """The ci pod for the live report: `states` are the step container's
+    states the pod GETs return in turn (the last repeats; None is a 404),
+    `log` is its step log, `pods` whether the list has it."""
+    requests = []
+    states = ["terminated"]
+    log = ""
+    pods = True
+    dind = None
+
+    def log_message(self, *args):
+        pass
+
+    def send(self, code, data):
+        self.send_response(code)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        FakeLiveKube.requests.append(self.path)
+        meta = {"name": "run-ci-pod", "namespace": "ci-test", "creationTimestamp": "2026-12-15T00:00:01Z"}
+        if "/log" in self.path:
+            return self.send(200, FakeLiveKube.log.encode())
+        if "labelSelector" in self.path:
+            items = [{"metadata": meta}] if FakeLiveKube.pods else []
+            return self.send(200, json.dumps({"items": items}).encode())
+        state = FakeLiveKube.states[0]
+        if len(FakeLiveKube.states) > 1:
+            FakeLiveKube.states = FakeLiveKube.states[1:]
+        if state is None:
+            return self.send(404, b"{}")
+        step = {"terminated": {"exitCode": 0, "reason": "Completed"}} if state == "terminated" else {state: {}}
+        status = {"containerStatuses": [{"name": "step-run", "state": step}]}
+        if FakeLiveKube.dind:
+            status["initContainerStatuses"] = [{"name": "sidecar-dind", "state": {"terminated": FakeLiveKube.dind}}]
+        self.send(200, json.dumps({"metadata": meta, "status": status}).encode())
+
+
+class LiveReportTest(unittest.TestCase):
+    def setUp(self):
+        FakeGitHub.requests = []
+        FakeGitHub.status = 201
+        FakeLiveKube.requests = []
+        FakeLiveKube.states = ["terminated"]
+        FakeLiveKube.pods = True
+        FakeLiveKube.dind = None
+        self.kube = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeLiveKube)
+        threading.Thread(target=self.kube.serve_forever, daemon=True).start()
+        self.server = http.server.HTTPServer(("127.0.0.1", 0), FakeGitHub)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.sa = tempfile.mkdtemp()
+        for name, content in (("token", "tok\n"), ("namespace", "ci-test\n")):
+            with open(os.path.join(self.sa, name), "w") as f:
+                f.write(content)
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.kube.shutdown()
+
+    def follow(self, log, **env):
+        FakeLiveKube.log = log
+        env = dict(
+            os.environ,
+            CI_REPO="owner/repo",
+            CI_REVISION="abc123",
+            CI_PIPELINERUN="run",
+            CI_SERVICEACCOUNT_DIR=self.sa,
+            CI_KUBE_API_URL=f"http://127.0.0.1:{self.kube.server_port}",
+            CI_GITHUB_API_URL=f"http://127.0.0.1:{self.server.server_port}",
+            CI_REPORT_POLL_SECONDS="0.05",
+            **env,
+        )
+        result = subprocess.run([sys.executable, SCRIPT, "follow"], env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result, [json.loads(r[2]) for r in FakeGitHub.requests]
+
+    def test_each_ended_stage_gets_its_check_run_and_forged_lines_are_ignored(self):
+        log = "\n".join([
+            "Cloning",
+            f"::: ci-stages {NONCE} start",
+            f"::: ci-stages {NONCE} stages unit lint",
+            "==================== stage unit: passed in 50s ====================",
+            # A nested ci-stages in a stage's log: its own nonce, ignored.
+            f"::: ci-stages {OTHER} start",
+            f"::: ci-stages {OTHER} stage lint passed 1 2",
+            f"::: ci-stages {NONCE} stage unit passed 1796207467 1796207517",
+            f"::: ci-stages {NONCE} stage lint failed 1796207467 1796207478",
+            f"::: ci-stages {NONCE} stage cleanup passed 1796207520 1796207530",
+            "",
+        ])
+        _, posts = self.follow(log, CI_REPORT_POD_APPEAR_SECONDS="5")
+        self.assertEqual([(p["name"], p["conclusion"]) for p in posts],
+                         [("stage: unit", "success"), ("stage: lint", "failure"), ("stage: cleanup", "success")])
+        self.assertEqual(posts[0]["output"]["title"], "unit passed in 50s")
+        self.assertEqual(posts[0]["started_at"], "2026-12-02T10:31:07Z")
+        self.assertEqual(posts[0]["head_sha"], "abc123")
+        self.assertIn("newer check run", posts[1]["output"]["summary"])
+
+    def test_a_running_step_is_followed_until_it_ends(self):
+        FakeLiveKube.states = ["waiting", "running", "running", "terminated"]
+        log = f"::: ci-stages {NONCE} start\n::: ci-stages {NONCE} stages unit\n::: ci-stages {NONCE} stage unit passed 1 2\n"
+        _, posts = self.follow(log)
+        self.assertEqual(len(posts), 1)  # read twice, posted once
+        self.assertTrue(any("follow=true" in path for path in FakeLiveKube.requests), FakeLiveKube.requests)
+
+    def test_a_dead_pod_reports_the_stages_that_never_ended(self):
+        FakeLiveKube.dind = {"exitCode": 137, "reason": "OOMKilled"}
+        log = f"::: ci-stages {NONCE} start\n::: ci-stages {NONCE} stages unit sim\n::: ci-stages {NONCE} stage unit failed 1 9\n"
+        _, posts = self.follow(log)
+        self.assertEqual([(p["name"], p["conclusion"]) for p in posts],
+                         [("stage: unit", "failure"), ("stage: sim", "failure")])
+        self.assertIn("sidecar-dind: OOMKilled (exit 137)", posts[1]["output"]["title"])
+
+    def test_a_deleted_pod_cancels_the_stages_that_never_ended(self):
+        FakeLiveKube.states = ["running", None]
+        log = f"::: ci-stages {NONCE} start\n::: ci-stages {NONCE} stages unit sim\n::: ci-stages {NONCE} stage unit passed 1 9\n"
+        _, posts = self.follow(log)
+        self.assertEqual([(p["name"], p["conclusion"]) for p in posts],
+                         [("stage: unit", "success"), ("stage: sim", "cancelled")])
+
+    def test_no_token_or_no_pod_reports_nothing_and_passes(self):
+        os.remove(os.path.join(self.sa, "token"))
+        result, posts = self.follow("")
+        self.assertIn("ci-report", result.stdout)
+        self.assertEqual(posts, [])
+        with open(os.path.join(self.sa, "token"), "w") as f:
+            f.write("tok\n")
+        FakeLiveKube.pods = False
+        result, posts = self.follow("", CI_REPORT_POD_APPEAR_SECONDS="0")
+        self.assertIn("no ci pod", result.stdout)
+        self.assertEqual(posts, [])
+
+
 if __name__ == "__main__":
     unittest.main()
