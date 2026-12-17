@@ -23,6 +23,15 @@ set -euo pipefail
 # Golden snapshots kept per project. The newest is cloned; the previous one
 # stays until its replacement is ready.
 readonly KEEP=2
+# Minimum age of a project's newest golden or candidate snapshot before
+# another one is made. Every promotion stores a full copy of the cache in
+# Ceph, and the old golden's image can't be removed while any build disk
+# cloned from it exists, so with many long overlapping builds each extra
+# promotion pins another full copy in the RBD trash. Builds finishing inside
+# the interval leave the golden as it is; once it has passed, the next pass
+# (a push build finishing, or the 30-minute resync) promotes the newest one.
+# A project without any golden yet always promotes.
+readonly PROMOTE_INTERVAL_SECONDS="${PROMOTE_INTERVAL_SECONDS:-86400}"
 # How long to wait for a finished run's pods to finish too (sidecars are
 # stopped after the PipelineRun reports success).
 readonly POD_WAIT_SECONDS=120
@@ -85,6 +94,21 @@ promote_namespace() {
 
   snapshot="docker-cache-${run}"
   kubectl -n "$ns" get volumesnapshot "$snapshot" >/dev/null 2>&1 && return 0
+
+  # Rate limit (PROMOTE_INTERVAL_SECONDS). Candidates count too, so a slow
+  # warm-up doesn't let a second one start.
+  local newest
+  newest="$(kubectl -n "$ns" get volumesnapshots -o json | jq -r '
+    [.items[]
+      | select(.metadata.labels["ci.home.arpa/docker-cache-golden"] == "true"
+          or .metadata.labels["ci.home.arpa/docker-cache-candidate"] == "true")
+      | .metadata.creationTimestamp]
+    | max // empty')"
+  if [ -n "$newest" ] && jq -e --arg t "$newest" --argjson i "$PROMOTE_INTERVAL_SECONDS" \
+      -n '(now - ($t | fromdateiso8601)) < $i' >/dev/null; then
+    log "${ns}: newest golden is from ${newest}, not promoting ${run} before ${PROMOTE_INTERVAL_SECONDS}s have passed"
+    return 0
+  fi
 
   pvc="$(run_cache_pvc "$ns" "$run")"
   [ -n "$pvc" ] || return 0
