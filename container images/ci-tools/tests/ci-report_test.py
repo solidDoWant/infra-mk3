@@ -173,6 +173,33 @@ class CiReportTest(unittest.TestCase):
         self.assertNotIn("not_this_one", sim5)
         self.assertEqual(sim6, "--- FAIL: TestGo (0.00s)\n---\n--- FAIL: TestGo (0.00s)\ngo output")
 
+    def test_a_marked_log_keeps_a_nested_ci_stages_headers(self):
+        global POD_LOG
+        saved = POD_LOG
+        POD_LOG = "\n".join([
+            f"::: ci-stages {NONCE} start",
+            f"::: ci-stages {NONCE} log e2e",
+            "==================== stage e2e: FAILED after 9s ====================",
+            "outer start",
+            f"::: ci-stages {OTHER} start",
+            "==================== stage lint: passed in 1s ====================",
+            "FAILED inner",
+            f"::: ci-stages {OTHER} stage lint passed 1 2",
+            "outer end",
+            f"::: ci-stages {NONCE} stage e2e failed 1 10",
+            "stage e2e: FAILED after 9s (its log is above, printed when it ended)",
+            "",
+        ])
+        try:
+            result = self.run_report([{"name": "e2e", "result": "failed", "seconds": 9, "report": ""}], kube=True)
+        finally:
+            POD_LOG = saved
+        self.assertEqual(result.returncode, 1, result.stderr)
+        text = json.loads(FakeGitHub.requests[0][2])["output"]["text"]
+        self.assertTrue(text.startswith("FAILED inner\n---\nouter start\n"), text)
+        self.assertTrue(text.endswith(f"::: ci-stages {OTHER} stage lint passed 1 2\nouter end"), text)
+        self.assertNotIn("its log is above", text)
+
     def test_an_unreadable_log_keeps_the_results_short_report(self):
         self.kube.shutdown()
         self.kube.server_close()
@@ -289,6 +316,41 @@ class LiveReportTest(unittest.TestCase):
         self.assertEqual(posts[0]["started_at"], "2026-12-02T10:31:07Z")
         self.assertEqual(posts[0]["head_sha"], "abc123")
         self.assertIn("newer check run", posts[1]["output"]["summary"])
+
+    def test_a_failed_stage_carries_its_failing_tests_and_log_end(self):
+        log = "\n".join([
+            f"::: ci-stages {NONCE} start",
+            f"::: ci-stages {NONCE} stages unit lint",
+            f"::: ci-stages {NONCE} log unit",
+            "==================== stage unit: FAILED after 9s ====================",
+            "start of the log",
+            # A nested ci-stages in the stage's log: its lines are log text.
+            f"::: ci-stages {OTHER} start",
+            f"::: ci-stages {OTHER} log inner",
+            "==================== stage inner: FAILED after 1s ====================",
+            f"::: ci-stages {OTHER} stage inner failed 1 2",
+            "::: memory during unit: total 1 MiB",
+            "--- FAIL: TestGo (0.00s)",
+            *["x" * 99] * 700,
+            "end of the log",
+            f"::: ci-stages {NONCE} stage unit failed 1796207467 1796207476",
+            f"::: ci-stages {NONCE} stage lint failed 1796207467 1796207478",
+            "",
+        ])
+        _, posts = self.follow(log)
+        self.assertEqual([(p["name"], p["conclusion"]) for p in posts], [("stage: unit", "failure"), ("stage: lint", "failure")])
+        unit, lint = posts
+        self.assertIn("are below", unit["output"]["summary"])
+        text = unit["output"]["text"]
+        self.assertLessEqual(len(text), 65535)
+        self.assertTrue(text.startswith("--- FAIL: TestGo (0.00s)\n---\nxxx"), text[:200])
+        self.assertNotIn("start of the log", text)
+        self.assertTrue(text.endswith("end of the log"), text[-200:])
+        self.assertNotIn("memory during", text)
+        self.assertNotIn("stage unit: FAILED", text)
+        # Without a printed log (lint), the check run says the report follows.
+        self.assertIn("newer check run", lint["output"]["summary"])
+        self.assertNotIn("text", lint["output"])
 
     def test_a_running_step_is_followed_until_it_ends(self):
         FakeLiveKube.states = ["waiting", "running", "running", "terminated"]

@@ -125,6 +125,16 @@ grep -qx "::: ci-stages $nonce stages fast slow later" "$dir/out.log" || fail "t
 for want in "fast passed" "slow failed" "later failed"; do
 	[ "$(grep -c "^::: ci-stages $nonce stage ${want} [0-9]* [0-9]*$" "$dir/out.log")" = 1 ] || { cat "$dir/out.log"; fail "the step log lacks one '${want}' line"; }
 done
+# A failed stage's log is printed once, when it ends, between its log marker
+# and its stage line (the live report's failure text), and only listed at the
+# end of the run.
+for stage in slow later; do
+	block=$(sed -n "/^::: ci-stages $nonce log $stage\$/,/^::: ci-stages $nonce stage $stage /p" "$dir/out.log")
+	grep -q "^==================== stage $stage: FAILED after [0-9]*s ====" <<<"$block" || { cat "$dir/out.log"; fail "$stage's log is not between its log marker and its stage line"; }
+	grep -q "stopped after its limit" <<<"$block" || { cat "$dir/out.log"; fail "$stage's log lacks its stop line"; }
+	[ "$(grep -c "^==================== stage $stage: " "$dir/out.log")" = 1 ] || { cat "$dir/out.log"; fail "$stage's log is printed more than once"; }
+	grep -q "^stage $stage: FAILED after [0-9]*s (its log is above" "$dir/out.log" || { cat "$dir/out.log"; fail "the end of the run does not list $stage"; }
+done
 
 # Without CI_RUN_LIMITS nothing is stopped: fast passes and keeps its line.
 sed -i '/slow:/,/run: slow/d; /later:/,/last: true/d' "$WS/src/ci.yaml"
