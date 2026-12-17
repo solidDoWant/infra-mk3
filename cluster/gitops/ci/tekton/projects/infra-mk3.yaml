@@ -40,6 +40,9 @@ spec:
       # (builder and runtime stages) plus the exported image, unpacked again
       # to load it.
       cacheVolumeSize: 50Gi
+      # No pipeline here is named infra-mk3-push: each image has its own push
+      # pipeline, and any of them may refresh the golden cache.
+      goldenPipelines: "^(ci-tools|project-zomboid)-push$"
       registrygate:
         harborHost: harbor.${SECRET_PUBLIC_DOMAIN_NAME}
         # This repository's pipelines publish images for the whole account,
