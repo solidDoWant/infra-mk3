@@ -47,6 +47,8 @@ ci.yaml, version 1:
                               # checkout before any stage; exit 0 = a newer commit
                               # exists, so every stage is reported skipped with
                               # the command's first output line
+    prepare: ./scripts/ci/prepare.sh   # run once before any stage starts, in a
+                              # stage container; see "The prepare command" below
     test-guard: true          # a `test-guard` stage on every pull request:
                               # `make test-guard`, with the PR's labels in
                               # TEST_GUARD_PR_LABELS (comma-separated)
@@ -73,6 +75,15 @@ title then takes the line's wall time. Shortly before the run's time limit
 (the TaskRun's, or the PipelineRun's less time for the report), the stages
 still running are stopped and fail with `stopped after its limit`, so the
 stages that finished are still reported.
+
+The prepare command: `prepare` runs once, after the run has chosen its stages
+and before any of them starts, in a stage container (the same image, caches
+and environment; CI_EVENT says pull_request or push). It gets CI_SHARED_DIR,
+an empty folder of the run that every stage then sees read-only at the same
+path, for what the stages share: a plan, an environment built once. A line
+`<stage> <reason>` in $CI_SHARED_DIR/skip reports that stage as skipped with
+the reason, and no container starts for it. A prepare command that fails or
+runs over 10 minutes skips nothing: its folder is emptied and every stage runs.
 """
 import json
 import os
@@ -83,10 +94,10 @@ import sys
 import yaml
 
 STAGE_NAME = re.compile(r"^[a-z][a-z0-9-]{0,30}$")
-RESERVED = {"release", "cleanup", "test-guard"}
+RESERVED = {"release", "cleanup", "test-guard", "prepare"}
 # A pull request label that selects every stage.
 FULL_LABEL = "ci:full"
-TOP = {"version", "image", "env", "not-code", "stages", "cleanup", "test-guard", "release", "superseded-check"}
+TOP = {"version", "image", "env", "not-code", "stages", "cleanup", "test-guard", "release", "superseded-check", "prepare"}
 STAGE_KEYS = {"run", "run-pull-request", "paths", "ignore", "push", "own-tree", "kind", "with", "last"}
 RELEASE_KEYS = {"assets", "build", "images", "charts", "chart-registry"}
 
@@ -184,6 +195,9 @@ def normalize(doc):
     superseded_check = doc.get("superseded-check")
     if superseded_check is not None:
         command(superseded_check, "superseded-check")
+    prepare = doc.get("prepare")
+    if prepare is not None:
+        command(prepare, "prepare")
     test_guard = doc.get("test-guard", False)
     need(isinstance(test_guard, bool), "test-guard", "must be true or false")
     if test_guard:
@@ -226,6 +240,7 @@ def normalize(doc):
         "cleanup": {"keep-images": keep_images},
         "test-guard": test_guard,
         "superseded-check": superseded_check,
+        "prepare": prepare,
         "release": release,
     }
 

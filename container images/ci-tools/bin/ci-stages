@@ -31,6 +31,11 @@
 # report, lib/stages-report.py), which the report task turns into check runs,
 # and exits non-zero after writing it when a stage failed.
 #
+# ci.yaml `prepare` runs once before any stage, in a stage container with
+# CI_SHARED_DIR ($WS/ci/shared) writable; the stages then get the folder
+# read-only, and a stage it names in $CI_SHARED_DIR/skip is reported skipped
+# without a container (ci-config's help says more).
+#
 # Each stage gets STAGE_TABLE_FILE, a file of its own in the workspace
 # ($WS/ci/out/<stage>.table). A stage that appends a line
 #   ::: stage-table: <name> wall <s> s, cpu <s> s, peak <MiB> MiB
@@ -242,6 +247,44 @@ while IFS=$'\t' read -r key value; do
 	[ -n "$key" ] && env_args+=(-e "$key=$value")
 done < <(jq -r '.env | to_entries[] | [.key, .value] | @tsv' <<<"$config")
 
+# Runs a command in a stage container, in the foreground, with its output in
+# $out/<name>.log, and returns its status. The arguments after the command go
+# to docker run (more mounts).
+stage_container() {
+	local name="$1" cmd="$2"
+	shift 2
+	docker run --rm --name "stage-$name" --network host -v "$WS:$WS" "$@" -w "$src" \
+		--cpuset-cpus "$cpuset" -e GOMAXPROCS="$cpus" \
+		-v gomod:/cache/gomod -v gobuild:/cache/gobuild -v ci-cache:/cache/ci \
+		-e GOMODCACHE=/cache/gomod -e GOCACHE=/cache/gobuild/go \
+		-e GOLANGCI_LINT_CACHE=/cache/gobuild/golangci-lint -e XDG_CACHE_HOME=/cache/ci \
+		-e DOCKER_HOST=tcp://127.0.0.1:2375 -e DOCKER_CONFIG="$ci/docker" \
+		-e REGISTRYGATE_HOSTS="${REGISTRYGATE_HOSTS:-}" -e REGISTRYGATE_TOKEN_FILE="$ci/token" \
+		-e CI_BIN="$ci/bin" -e CI_CA="$ci/ca-bundle.crt" -e CI_STATS="$out/$name.stats" \
+		-e CI_REPO="$CI_REPO" -e CI_EVENT="$event" -e CI_PR_LABELS="${CI_PR_LABELS:-}" \
+		-e CI_WITH_EXIT_FILE="${CI_WITH_EXIT_FILE:-}" -e CI_WITH_LOG="${CI_WITH_LOG:-}" \
+		-e CI_SHARED_DIR="$shared" \
+		"${env_args[@]}" "${kvm_args[@]}" -e STAGE_COMMAND="$cmd" -e CI_TOOLS_DIR="$ci/tools" \
+		-e STAGE_TABLE_FILE="$out/$name.table" \
+		"$image" bash -c '
+			source /etc/devshell.sh
+			source "$CI_TOOLS_DIR/stage-env.sh"
+			# ci-kind-config is documented as on the PATH of kind stages (the
+			# docker Task mounts /run/ci-kind into them); scripts that look it
+			# up with `command -v` fell back to a plain kind config without the
+			# node image cache or registrygate (toolgate, 2026-11-24).
+			export PATH="$CI_BIN:/run/ci-kind/bin:$PATH"
+			git config --global --add safe.directory "*"
+			status=0
+			bash -c "set -e; $STAGE_COMMAND" || status=$?
+			{
+				echo "memory_peak $(cat /sys/fs/cgroup/memory.peak 2>/dev/null || echo 0)"
+				grep usage_usec /sys/fs/cgroup/cpu.stat 2>/dev/null || echo "usage_usec 0"
+			} >"$CI_STATS"
+			exit "$status"
+		' >"$out/$name.log" 2>&1
+}
+
 start_stage() {
 	local stage="$1" cmd="$2"
 	if [ -z "$cmd" ]; then
@@ -252,7 +295,8 @@ start_stage() {
 		echo 1 >"$out/$stage.exit"
 		return 0
 	fi
-	local mounts=(-v "$WS:$WS")
+	# What the prepare command left for the stages, read-only.
+	local mounts=(-v "$shared:$shared:ro")
 	if [ "$(field "$stage" '.stages[$s]["own-tree"] // false')" = true ]; then
 		# It rewrites files while the other stages build them: its own copy of
 		# the tree, mounted at the same path so build cache entries still match.
@@ -269,35 +313,7 @@ start_stage() {
 	date +%s >"$out/$stage.start"
 	(
 		status=0
-		docker run --rm --name "stage-$stage" --network host "${mounts[@]}" -w "$src" \
-			--cpuset-cpus "$cpuset" -e GOMAXPROCS="$cpus" \
-			-v gomod:/cache/gomod -v gobuild:/cache/gobuild -v ci-cache:/cache/ci \
-			-e GOMODCACHE=/cache/gomod -e GOCACHE=/cache/gobuild/go \
-			-e GOLANGCI_LINT_CACHE=/cache/gobuild/golangci-lint -e XDG_CACHE_HOME=/cache/ci \
-			-e DOCKER_HOST=tcp://127.0.0.1:2375 -e DOCKER_CONFIG="$ci/docker" \
-			-e REGISTRYGATE_HOSTS="${REGISTRYGATE_HOSTS:-}" -e REGISTRYGATE_TOKEN_FILE="$ci/token" \
-			-e CI_BIN="$ci/bin" -e CI_CA="$ci/ca-bundle.crt" -e CI_STATS="$out/$stage.stats" \
-			-e CI_REPO="$CI_REPO" -e CI_EVENT="$event" -e CI_PR_LABELS="${CI_PR_LABELS:-}" \
-			-e CI_WITH_EXIT_FILE="${CI_WITH_EXIT_FILE:-}" -e CI_WITH_LOG="${CI_WITH_LOG:-}" \
-			"${env_args[@]}" "${kvm_args[@]}" -e STAGE_COMMAND="$cmd" -e CI_TOOLS_DIR="$ci/tools" \
-			-e STAGE_TABLE_FILE="$out/$stage.table" \
-			"$image" bash -c '
-				source /etc/devshell.sh
-				source "$CI_TOOLS_DIR/stage-env.sh"
-				# ci-kind-config is documented as on the PATH of kind stages (the
-				# docker Task mounts /run/ci-kind into them); scripts that look it
-				# up with `command -v` fell back to a plain kind config without the
-				# node image cache or registrygate (toolgate, 2026-11-24).
-				export PATH="$CI_BIN:/run/ci-kind/bin:$PATH"
-				git config --global --add safe.directory "*"
-				status=0
-				bash -c "set -e; $STAGE_COMMAND" || status=$?
-				{
-					echo "memory_peak $(cat /sys/fs/cgroup/memory.peak 2>/dev/null || echo 0)"
-					grep usage_usec /sys/fs/cgroup/cpu.stat 2>/dev/null || echo "usage_usec 0"
-				} >"$CI_STATS"
-				exit "$status"
-			' >"$out/$stage.log" 2>&1 || status=$?
+		stage_container "$stage" "$cmd" "${mounts[@]}" || status=$?
 		if [ "$status" != 0 ] && [ -f "$out/$stage.stopped" ]; then
 			echo "ci-stages: stopped after its limit: the run's time limit" >>"$out/$stage.log"
 		elif [ "$status" -gt 128 ]; then
@@ -318,6 +334,45 @@ command_for() {
 	echo "$cmd"
 }
 
+# ci.yaml `prepare`: once, before any stage starts, in a stage container
+# with CI_SHARED_DIR writable (the stages see it read-only). It may build what
+# every stage would otherwise build for itself, and name stages that have
+# nothing to do in $CI_SHARED_DIR/skip (`<stage> <reason>` lines): those are
+# reported skipped and get no container. A failed prepare skips nothing, and
+# its half-written folder is emptied, so the stages run as without one.
+shared="$ci/shared"
+rm -rf "$shared"
+mkdir -p "$shared"
+skipped=""
+prepare=$(jq -r '.prepare // empty' <<<"$config")
+if [ -n "$prepare" ]; then
+	p0=$(date +%s)
+	status=0
+	stage_container prepare "$prepare" </dev/null &
+	pid=$!
+	# At most 10 minutes: a stuck prepare must not hold every stage.
+	(sleep 600 && echo "ci-stages: prepare stopped after its 600 s limit" >&2 && docker stop -t 5 stage-prepare >/dev/null 2>&1) &
+	watchdog=$!
+	wait "$pid" || status=$?
+	kill "$watchdog" 2>/dev/null || true
+	echo "==================== prepare: exit $status after $(($(date +%s) - p0))s ===================="
+	cat "$out/prepare.log"
+	if [ "$status" != 0 ]; then
+		echo "ci-stages: the prepare command failed (exit $status); every stage runs, none is skipped"
+		find "$shared" -mindepth 1 -delete
+	elif [ -f "$shared/skip" ]; then
+		while read -r stage reason; do
+			case " $stages " in *" $stage "*) ;; *) continue ;; esac
+			case " $skipped " in *" $stage "*) continue ;; esac
+			echo "${reason:-the prepare command skipped it}" >"$out/$stage.log"
+			date +%s | tee "$out/$stage.start" >"$out/$stage.end"
+			echo skipped >"$out/$stage.exit"
+			echo "==================== stage $stage: skipped: $(cat "$out/$stage.log") ===================="
+			skipped="$skipped $stage" printed="$printed $stage"
+		done <"$shared/skip"
+	fi
+fi
+
 # Stages that create kind clusters start first, so their clusters come up
 # before the CPU-heavy stages compete for the cores. A stage's `with` job
 # starts next to it; the stage reads CI_WITH_EXIT_FILE and CI_WITH_LOG to wait
@@ -328,6 +383,7 @@ command_for() {
 # so heavy end-to-end work doesn't take cores from the other stages.
 first="" rest="" last=""
 for stage in $stages; do
+	case " $skipped " in *" $stage "*) continue ;; esac
 	if [ "$(field "$stage" '.stages[$s].last')" = true ]; then last="$last $stage"
 	elif [ "$(field "$stage" '.stages[$s].kind')" = true ]; then first="$first $stage"; else rest="$rest $stage"; fi
 done
