@@ -23,8 +23,13 @@ class FakeGitHub(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         FakeGitHub.requests.append((self.path, self.headers.get("Content-Type"), body))
-        data = json.dumps({"message": "refused by the fake"} if FakeGitHub.status >= 400 else {"id": 1}).encode()
-        self.send_response(FakeGitHub.status)
+        status = FakeGitHub.status
+        # Like GitHub: a details_url that is not an http(s) URL fails validation.
+        url = json.loads(body).get("details_url")
+        if url is not None and not url.startswith(("https://", "http://")):
+            status = 422
+        data = json.dumps({"message": "refused by the fake"} if status >= 400 else {"id": 1}).encode()
+        self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
@@ -216,6 +221,12 @@ class CiReportTest(unittest.TestCase):
 
 NONCE = "0123456789abcdef01234567"
 OTHER = "ffffffffffffffffffffffff"
+# A log in which one stage, unit, ends.
+LIVE_ONE_STAGE = "\n".join([
+    f"::: ci-stages {NONCE} start",
+    f"::: ci-stages {NONCE} stage unit passed 1796207467 1796207517",
+    "",
+])
 
 
 class FakeLiveKube(http.server.BaseHTTPRequestHandler):
@@ -294,6 +305,18 @@ class LiveReportTest(unittest.TestCase):
         result = subprocess.run([sys.executable, SCRIPT, "follow"], env=env, capture_output=True, text=True, timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr)
         return result, [json.loads(r[2]) for r in FakeGitHub.requests]
+
+    def test_an_empty_details_url_is_left_out_so_github_takes_the_check_run(self):
+        # The live report's pod can start before Pipelines-as-Code adds the log-url annotation.
+        result, posted = self.follow(LIVE_ONE_STAGE, DETAILS_URL="")
+        self.assertEqual([b["name"] for b in posted], ["stage: unit"])
+        self.assertNotIn("details_url", posted[0])
+        self.assertNotIn("not created", result.stderr)
+
+    def test_a_dashboard_link_is_kept(self):
+        url = "https://tekton.example/#/namespaces/ci-test/pipelineruns/run"
+        _, posted = self.follow(LIVE_ONE_STAGE, DETAILS_URL=url)
+        self.assertEqual(posted[0]["details_url"], url)
 
     def test_each_ended_stage_gets_its_check_run_and_forged_lines_are_ignored(self):
         log = "\n".join([

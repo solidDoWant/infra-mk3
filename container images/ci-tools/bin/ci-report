@@ -207,6 +207,22 @@ def failure_text(lines, named):
     return head + tail
 
 
+def details_url():
+    """Pipelines-as-Code's link to the run on the Dashboard, or None. The
+    live report's pod can be created before Pipelines-as-Code annotates the
+    run with the link, so DETAILS_URL can be empty, and GitHub refuses a
+    check run whose details_url is not an http(s) URL."""
+    url = os.environ.get("DETAILS_URL", "")
+    return url if url.startswith(("https://", "http://")) else None
+
+
+def with_details_url(body):
+    url = details_url()
+    if url:
+        body["details_url"] = url
+    return body
+
+
 def post_check_run(repo, name, body):
     """Creates a check run; a refusal is printed, not raised."""
     # The Content-Type matters: without it urllib labels the body as a
@@ -262,14 +278,13 @@ def main():
         if line:
             print(line)
             summary = f"{title}\n\n`{line}`"
-        body = {
+        body = with_details_url({
             "name": "stage: " + stage["name"],
             "head_sha": revision,
             "status": "completed",
             "conclusion": "success" if passed else "skipped" if skipped else "failure",
-            "details_url": os.environ.get("DETAILS_URL", ""),
             "output": {"title": title, "summary": summary, "text": stage.get("report", stage.get("note", ""))},
-        }
+        })
         if stage["name"] in logs and logs[stage["name"]][0]:
             body["output"]["text"] = failure_text(*logs[stage["name"]])
         if "started" in stage and "ended" in stage:
@@ -332,14 +347,13 @@ class Live:
         self.capture = None
 
     def body(self, name, conclusion, title, summary):
-        return {
+        return with_details_url({
             "name": "stage: " + name,
             "head_sha": self.revision,
             "status": "completed",
             "conclusion": conclusion,
-            "details_url": os.environ.get("DETAILS_URL", ""),
             "output": {"title": title, "summary": summary},
-        }
+        })
 
     def line(self, raw):
         text = raw.decode(errors="replace").rstrip("\n")
