@@ -23,6 +23,20 @@ short report is used.
 A stage with a "table" entry (its last `::: stage-table:` line, compacted by
 stages-report.py) gets the line printed after its title and in its check
 run's summary, which outlives the run's pods.
+
+    CI_REPO=owner/name CI_REVISION=<sha> CI_PIPELINERUN=<run> DETAILS_URL=<url> \
+      ci-report follow
+
+The live report (the Pipelines' report-live task, beside ci): follows the
+run's ci pod's step log and gives each stage its check run as soon as the
+stage ends, from ci-stages' `::: ci-stages <nonce> stage ...` lines, so a
+failed stage shows on the pull request while the others still run. The
+report task later posts each stage again with its failing tests and log;
+GitHub shows the newest check run of a name. When the ci pod dies before the
+run ends (the dind sidecar OOM-killed, a timeout), Tekton skips the report
+task, so the stages that had not ended get a check run here saying so: the
+ones that had ended keep theirs. It never fails the run: without a token
+(the task not run as ci-report) or without a ci pod it says so and exits 0.
 """
 import collections
 import datetime
@@ -31,6 +45,7 @@ import os
 import re
 import ssl
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -43,6 +58,14 @@ TEXT_LIMIT = 65000
 # The failing test names come first and get at most this much of the text.
 NAMES_LIMIT = 15000
 LINE_LIMIT = 4000
+# The live report: how long to wait for the ci pod to appear, and how often
+# to look again while its step waits to start (a master pod can wait hours
+# for a node). A followed log is read again from its start when it has been
+# silent this long (stages print only when they end) or the stream broke.
+POD_APPEAR_SECONDS = int(os.environ.get("CI_REPORT_POD_APPEAR_SECONDS", "600"))
+POLL_SECONDS = float(os.environ.get("CI_REPORT_POLL_SECONDS", "15"))
+FOLLOW_READ_SECONDS = 900
+LIVE_LINE = re.compile(r"^::: ci-stages ([0-9a-f]{24}) (start|stages|stage)(?: (.*))?$")
 CUT = "[... start of the log cut ...]\n"
 STAGE_HEADER = re.compile(r"^={20} stage (\S+): (passed in|FAILED after|exit) ")
 NAME_LINE = re.compile(r"^(FAILED|ERROR) \S|--- FAIL:|^panic:")
@@ -66,19 +89,19 @@ def table_line(stage):
     return f"::: stage-table: {label} wall {wall} s, cpu {cpu} s, peak {peak} MiB"
 
 
-def kube_get(path):
+def kube_get(path, timeout=120):
     """An open response of the Kubernetes API, with the pod's token."""
     with open(os.path.join(SA_DIR, "token")) as token:
         headers = {"Authorization": "Bearer " + token.read().strip()}
     context = None
     if KUBE_API.startswith("https"):
         context = ssl.create_default_context(cafile=os.path.join(SA_DIR, "ca.crt"))
-    return urllib.request.urlopen(urllib.request.Request(KUBE_API + path, headers=headers), timeout=120, context=context)
+    return urllib.request.urlopen(urllib.request.Request(KUBE_API + path, headers=headers), timeout=timeout, context=context)
 
 
-def ci_pod_log_url():
-    """The pod log path of the run's `ci` task pod (the newest, for a retried
-    task), or None when this isn't a run in a cluster."""
+def ci_pod():
+    """The run's `ci` task pod (the newest, for a retried task) as the API
+    returns it, or None when there is none or this isn't a run in a cluster."""
     run = os.environ.get("CI_PIPELINERUN")
     if not run or not os.path.exists(os.path.join(SA_DIR, "token")):
         return None
@@ -89,8 +112,19 @@ def ci_pod_log_url():
         pods = json.load(response)["items"]
     if not pods:
         return None
-    pod = max(pods, key=lambda item: item["metadata"]["creationTimestamp"])["metadata"]["name"]
-    return f"/api/v1/namespaces/{namespace}/pods/{pod}/log?container=step-run"
+    pod = max(pods, key=lambda item: item["metadata"]["creationTimestamp"])
+    pod["metadata"].setdefault("namespace", namespace)
+    return pod
+
+
+def log_path(pod):
+    return f"/api/v1/namespaces/{pod['metadata']['namespace']}/pods/{pod['metadata']['name']}/log?container=step-run"
+
+
+def ci_pod_log_url():
+    """The pod log path of the run's `ci` task pod, or None."""
+    pod = ci_pod()
+    return log_path(pod) if pod else None
 
 
 def stage_logs(names):
@@ -134,7 +168,31 @@ def failure_text(lines, named):
     return head + tail
 
 
+def post_check_run(repo, name, body):
+    """Creates a check run; a refusal is printed, not raised."""
+    # The Content-Type matters: without it urllib labels the body as a
+    # form, and githubgate's method-override guard parses it as one and
+    # fails closed (400 invalid_request) on any ';' in a stage's log.
+    request = urllib.request.Request(
+        f"{API}/repos/{repo}/check-runs",
+        data=json.dumps(body).encode(),
+        method="POST",
+        headers={"Accept": "application/vnd.github+json", "Content-Type": "application/json"},
+    )
+    try:
+        urllib.request.urlopen(request, timeout=30).close()
+        return True
+    except urllib.error.HTTPError as error:
+        detail = error.read(2000).decode(errors="replace")
+        print(f"check run for {name} not created: {error}: {detail}", file=sys.stderr)
+    except Exception as error:  # noqa: BLE001 - reported, not fatal
+        print(f"check run for {name} not created: {error}", file=sys.stderr)
+    return False
+
+
 def main():
+    if sys.argv[1:] == ["follow"]:
+        return follow()
     try:
         stages = json.loads(os.environ.get("STAGES", ""))
     except ValueError:
@@ -178,26 +236,165 @@ def main():
         if "started" in stage and "ended" in stage:
             body["started_at"] = iso(stage["started"])
             body["completed_at"] = iso(stage["ended"])
-        # The Content-Type matters: without it urllib labels the body as a
-        # form, and githubgate's method-override guard parses it as one and
-        # fails closed (400 invalid_request) on any ';' in a stage's log.
-        request = urllib.request.Request(
-            f"{API}/repos/{repo}/check-runs",
-            data=json.dumps(body).encode(),
-            method="POST",
-            headers={"Accept": "application/vnd.github+json", "Content-Type": "application/json"},
-        )
-        try:
-            urllib.request.urlopen(request, timeout=30).close()
-        except urllib.error.HTTPError as error:
-            detail = error.read(2000).decode(errors="replace")
-            print(f"check run for {stage['name']} not created: {error}: {detail}", file=sys.stderr)
-        except Exception as error:  # noqa: BLE001 - reported, not fatal
-            print(f"check run for {stage['name']} not created: {error}", file=sys.stderr)
+        post_check_run(repo, stage["name"], body)
     if failed:
         print("failed stages: " + ", ".join(failed), file=sys.stderr)
         return 1
     return 0
+
+
+def step_state(pod):
+    """'gone' (deleted or being deleted), 'waiting' or 'running' or
+    'terminated' (the step container), as the API has the pod now."""
+    if pod is None:
+        return "gone"
+    try:
+        with kube_get(f"/api/v1/namespaces/{pod['metadata']['namespace']}/pods/{pod['metadata']['name']}") as response:
+            pod = json.load(response)
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return "gone"
+        raise
+    if pod["metadata"].get("deletionTimestamp"):
+        return "gone"
+    for status in pod.get("status", {}).get("containerStatuses") or []:
+        if status["name"] == "step-run":
+            state = status.get("state", {})
+            return "terminated" if "terminated" in state else "running" if "running" in state else "waiting"
+    return "waiting"
+
+
+def pod_end_reasons(pod):
+    """Why the ci pod's containers ended, e.g. 'dind: OOMKilled (exit 137)'."""
+    try:
+        with kube_get(f"/api/v1/namespaces/{pod['metadata']['namespace']}/pods/{pod['metadata']['name']}") as response:
+            pod = json.load(response)
+    except Exception:  # noqa: BLE001 - only for the text
+        return ""
+    reasons = []
+    status = pod.get("status", {})
+    for container in (status.get("initContainerStatuses") or []) + (status.get("containerStatuses") or []):
+        ended = container.get("state", {}).get("terminated") or container.get("lastState", {}).get("terminated")
+        if ended and (ended.get("exitCode") or ended.get("reason") not in (None, "Completed")):
+            reasons.append(f"{container['name']}: {ended.get('reason', '?')} (exit {ended.get('exitCode', '?')})")
+    return ", ".join(reasons)
+
+
+class Live:
+    """What the live report has read from the step log so far."""
+
+    def __init__(self, repo, revision):
+        self.repo, self.revision = repo, revision
+        self.nonce = None
+        self.stages = []
+        self.posted = set()
+
+    def body(self, name, conclusion, title, summary):
+        return {
+            "name": "stage: " + name,
+            "head_sha": self.revision,
+            "status": "completed",
+            "conclusion": conclusion,
+            "details_url": os.environ.get("DETAILS_URL", ""),
+            "output": {"title": title, "summary": summary},
+        }
+
+    def line(self, raw):
+        match = LIVE_LINE.match(raw.decode(errors="replace").rstrip("\n"))
+        if not match:
+            return
+        nonce, kind, rest = match.group(1), match.group(2), (match.group(3) or "").split()
+        if kind == "start":
+            # The first one is ci-stages' own: anything later is a stage's output.
+            self.nonce = self.nonce or nonce
+            return
+        if nonce != self.nonce:
+            return
+        if kind == "stages":
+            self.stages = self.stages or rest
+            return
+        if len(rest) != 4 or rest[0] in self.posted or not rest[2].isdigit() or not rest[3].isdigit():
+            return
+        name, result, started, ended = rest[0], rest[1], int(rest[2]), int(rest[3])
+        conclusion = {"passed": "success", "skipped": "skipped"}.get(result, "failure")
+        title = f"{name} {result}" + ("" if result == "skipped" else f" in {ended - started}s")
+        summary = title
+        if conclusion == "failure":
+            summary += "\n\nThe failing tests and the end of the stage's log follow in a newer check run when the whole run ends."
+        body = self.body(name, conclusion, title, summary)
+        if result != "skipped":
+            body["started_at"], body["completed_at"] = iso(started), iso(ended)
+        print(f"live: {title}", flush=True)
+        self.posted.add(name)
+        post_check_run(self.repo, name, body)
+
+    def unfinished(self, gone, reasons):
+        """A check run for each listed stage that never ended."""
+        for name in self.stages:
+            if name in self.posted:
+                continue
+            if gone:
+                conclusion = "cancelled"
+                title = f"{name} did not finish: the ci pod was deleted (the run was cancelled or ran out of time)"
+            else:
+                conclusion = "failure"
+                title = f"{name} did not finish: the ci pod ended first"
+                if reasons:
+                    title += f" ({reasons})"
+            print(f"live: {title}", flush=True)
+            self.posted.add(name)
+            post_check_run(self.repo, name, self.body(name, conclusion, title[:1000], title))
+
+
+def follow():
+    if not os.path.exists(os.path.join(SA_DIR, "token")):
+        print("live report: no ServiceAccount token; run this task as ci-report (the PipelineRun's taskRunSpecs)")
+        return 0
+    live = Live(os.environ["CI_REPO"], os.environ["CI_REVISION"])
+    try:
+        follow_log(live)
+    except Exception as error:  # noqa: BLE001 - the report task still reports
+        print(f"live report stopped: {error}", file=sys.stderr)
+    return 0
+
+
+def follow_log(live):
+    waited = 0.0
+    pod = ci_pod()
+    while pod is None:
+        if waited >= POD_APPEAR_SECONDS:
+            print(f"live report: no ci pod after {POD_APPEAR_SECONDS}s; nothing to report")
+            return
+        time.sleep(POLL_SECONDS)
+        waited += POLL_SECONDS
+        pod = ci_pod()
+    print(f"live report: following {pod['metadata']['name']}", flush=True)
+    while True:
+        state = step_state(pod)
+        if state == "gone":
+            break
+        if state == "waiting":
+            time.sleep(POLL_SECONDS)
+            continue
+        try:
+            # Read from the start each time: the nonce is on the first lines,
+            # and what was posted already is skipped.
+            path = log_path(pod) + ("&follow=true" if state == "running" else "")
+            with kube_get(path, timeout=FOLLOW_READ_SECONDS) as response:
+                for raw in response:
+                    live.line(raw[:LINE_LIMIT])
+        except Exception as error:  # noqa: BLE001 - read again
+            print(f"live report: reading the log again after: {error}", flush=True)
+            time.sleep(POLL_SECONDS)
+            continue
+        if state == "terminated":
+            break
+        # The stream ended with the step still running: don't spin on a server
+        # that keeps closing it.
+        if step_state(pod) == "running":
+            time.sleep(POLL_SECONDS)
+    gone = step_state(pod) == "gone"
+    live.unfinished(gone, "" if gone else pod_end_reasons(pod))
 
 
 if __name__ == "__main__":

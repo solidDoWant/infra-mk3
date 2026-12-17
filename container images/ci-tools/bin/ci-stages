@@ -36,6 +36,17 @@
 # read-only, and a stage it names in $CI_SHARED_DIR/skip is reported skipped
 # without a container (ci-config's help says more).
 #
+# As each stage ends, a line
+#   ::: ci-stages <nonce> stage <name> <passed|failed|skipped> <start> <end>
+# goes to the step log (after `::: ci-stages <nonce> start` first, and
+# `::: ci-stages <nonce> stages <name>...` once the stages are known), for the
+# live report task (`ci-report follow`), which gives the stage its check run
+# then rather than when the whole run ends. The nonce is random per run, so
+# no stage output matches these lines by accident (a nested ci-stages in a
+# test, say). It is not a secret from the stages (they reach dockerd, which
+# has this container's log), and needn't be: a stage's code can already make
+# its own result whatever it likes.
+#
 # Each stage gets STAGE_TABLE_FILE, a file of its own in the workspace
 # ($WS/ci/out/<stage>.table). A stage that appends a line
 #   ::: stage-table: <name> wall <s> s, cpu <s> s, peak <MiB> MiB
@@ -61,6 +72,18 @@ mkdir -p "$out" "$ci/bin" "$ci/docker" "$ci/tools"
 cd "$src"
 t0=$(date +%s)
 elapsed() { echo $(($(date +%s) - t0)); }
+nonce=$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')
+echo "::: ci-stages $nonce start"
+# Prints a stage's result line for the live report, once, from its files.
+announced=""
+announce() {
+	local stage="$1" result
+	case " $announced " in *" $stage "*) return 0 ;; esac
+	announced="$announced $stage"
+	result=$(cat "$out/$stage.exit")
+	case "$result" in 0) result=passed ;; skipped) ;; *) result=failed ;; esac
+	echo "::: ci-stages $nonce stage $stage $result $(cat "$out/$stage.start") $(cat "$out/$stage.end")"
+}
 
 ci-config check
 project="${CI_REPO#*/}"
@@ -196,6 +219,8 @@ if [ -z "$stages" ]; then
 	exit 0
 fi
 echo "stages: $stages"
+# shellcheck disable=SC2086 # a list of stage names, on one line
+echo "::: ci-stages $nonce stages" $stages
 
 # The run's time limits (CI_RUN_LIMITS): Tekton deletes the pod of a TaskRun
 # that runs out of time, and with it the result and every log, and skips the
@@ -225,6 +250,7 @@ on_early_exit() {
 			date +%s >"$out/$stage.end"
 			echo 1 >"$out/$stage.exit"
 		fi
+		announce "$stage"
 		echo "==================== stage $stage: exit $(cat "$out/$stage.exit") ===================="
 		cat "$out/$stage.log"
 	done
@@ -367,6 +393,7 @@ if [ -n "$prepare" ]; then
 			echo "${reason:-the prepare command skipped it}" >"$out/$stage.log"
 			date +%s | tee "$out/$stage.start" >"$out/$stage.end"
 			echo skipped >"$out/$stage.exit"
+			announce "$stage"
 			echo "==================== stage $stage: skipped: $(cat "$out/$stage.log") ===================="
 			skipped="$skipped $stage" printed="$printed $stage"
 		done <"$shared/skip"
@@ -421,6 +448,7 @@ stop_stages() {
 		echo "ci-stages: stopped after its limit: the run's time limit (not started)" >"$out/$stage.log"
 		date +%s | tee "$out/$stage.start" >"$out/$stage.end"
 		echo 1 >"$out/$stage.exit"
+		announce "$stage"
 		failed="$failed $stage"
 	done
 	last=""
@@ -447,6 +475,7 @@ while [ -n "$remaining" ] || [ -n "$last" ]; do
 	for stage in $remaining; do
 		if [ ! -f "$out/$stage.exit" ]; then next="$next $stage"; continue; fi
 		took=$(($(cat "$out/$stage.end") - $(cat "$out/$stage.start")))
+		announce "$stage"
 		if [ "$(cat "$out/$stage.exit")" = 0 ]; then
 			echo "==================== stage $stage: passed in ${took}s ===================="
 			cat "$out/$stage.log"
@@ -506,6 +535,7 @@ if [ "$event" = push ] && [ -z "$stopped" ]; then
 	fi
 	date +%s >"$out/cleanup.end"
 	echo "$status" >"$out/cleanup.exit"
+	announce cleanup
 	echo "==================== cleanup (exit $status) ===================="
 	cat "$out/cleanup.log"
 	stages="$stages cleanup" printed="$printed cleanup"
