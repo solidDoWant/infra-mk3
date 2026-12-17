@@ -41,7 +41,10 @@
 # goes to the step log (after `::: ci-stages <nonce> start` first, and
 # `::: ci-stages <nonce> stages <name>...` once the stages are known), for the
 # live report task (`ci-report follow`), which gives the stage its check run
-# then rather than when the whole run ends. The nonce is random per run, so
+# then rather than when the whole run ends. A failed stage's log is printed
+# as soon as it ends, between `::: ci-stages <nonce> log <name>` and its stage
+# line, and the live report puts its failing tests and its log's end in that
+# check run. The nonce is random per run, so
 # no stage output matches these lines by accident (a nested ci-stages in a
 # test, say). It is not a secret from the stages (they reach dockerd, which
 # has this container's log), and needn't be: a stage's code can already make
@@ -83,6 +86,18 @@ announce() {
 	result=$(cat "$out/$stage.exit")
 	case "$result" in 0) result=passed ;; skipped) ;; *) result=failed ;; esac
 	echo "::: ci-stages $nonce stage $stage $result $(cat "$out/$stage.start") $(cat "$out/$stage.end")"
+}
+# Prints a failed stage's log as soon as it ends, between the live report's
+# log marker and its stage line, once.
+show_failed() {
+	local stage="$1"
+	echo "::: ci-stages $nonce log $stage"
+	echo "==================== stage $stage: FAILED after $(($(cat "$out/$stage.end") - $(cat "$out/$stage.start")))s ===================="
+	cat "$out/$stage.log"
+	# The stage line must start a line of its own.
+	if [ -n "$(tail -c 1 "$out/$stage.log")" ]; then echo; fi
+	announce "$stage"
+	printed="$printed $stage"
 }
 
 ci-config check
@@ -250,9 +265,14 @@ on_early_exit() {
 			date +%s >"$out/$stage.end"
 			echo 1 >"$out/$stage.exit"
 		fi
-		announce "$stage"
-		echo "==================== stage $stage: exit $(cat "$out/$stage.exit") ===================="
-		cat "$out/$stage.log"
+		case "$(cat "$out/$stage.exit")" in
+		0 | skipped)
+			announce "$stage"
+			echo "==================== stage $stage: exit $(cat "$out/$stage.exit") ===================="
+			cat "$out/$stage.log"
+			;;
+		*) show_failed "$stage" ;;
+		esac
 	done
 	# shellcheck disable=SC2086 # a list of stage names
 	python3 -I "$lib/stages-report.py" "$out" "$ci/stages.json" $stages
@@ -448,7 +468,7 @@ stop_stages() {
 		echo "ci-stages: stopped after its limit: the run's time limit (not started)" >"$out/$stage.log"
 		date +%s | tee "$out/$stage.start" >"$out/$stage.end"
 		echo 1 >"$out/$stage.exit"
-		announce "$stage"
+		show_failed "$stage"
 		failed="$failed $stage"
 	done
 	last=""
@@ -459,8 +479,8 @@ stop_stages() {
 	fi
 }
 
-# Prints each passed stage's log as one block as soon as it ends, and the
-# failed ones last, so the failure is at the end of the step log. The `last`
+# Prints each stage's log as one block as soon as it ends (a failed one for
+# the live report too), and lists the failed ones again at the end. The `last`
 # stages start once the others have ended.
 failed=""
 remaining=$(echo "$first" "$rest" | xargs)
@@ -475,13 +495,13 @@ while [ -n "$remaining" ] || [ -n "$last" ]; do
 	for stage in $remaining; do
 		if [ ! -f "$out/$stage.exit" ]; then next="$next $stage"; continue; fi
 		took=$(($(cat "$out/$stage.end") - $(cat "$out/$stage.start")))
-		announce "$stage"
 		if [ "$(cat "$out/$stage.exit")" = 0 ]; then
+			announce "$stage"
 			echo "==================== stage $stage: passed in ${took}s ===================="
 			cat "$out/$stage.log"
 			printed="$printed $stage"
 		else
-			echo "stage $stage: FAILED after ${took}s (log below, after the other stages)"
+			show_failed "$stage"
 			failed="$failed $stage"
 		fi
 	done
@@ -502,11 +522,11 @@ done
 kill "$sampler" 2>/dev/null || true
 # Not for a docker client that didn't return after the stop.
 [ -n "$forced" ] || wait
+# The failed stages' logs are above, each printed when the stage ended (a
+# second header would end the report task's copy of the log).
 for stage in $failed; do
 	took=$(($(cat "$out/$stage.end") - $(cat "$out/$stage.start")))
-	echo "==================== stage $stage: FAILED after ${took}s ===================="
-	cat "$out/$stage.log"
-	printed="$printed $stage"
+	echo "stage $stage: FAILED after ${took}s (its log is above, printed when it ended)"
 done
 
 # Leave nothing but caches on the volume the promoter may keep (a kind

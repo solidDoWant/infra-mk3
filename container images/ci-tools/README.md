@@ -13,7 +13,7 @@ by digest, on each run's dind.
 | `ci-release <version>` | Builds the release assets and images, tags `latest` for a final version, pushes the charts, creates the GitHub release and uploads the assets. |
 | `ci-cleanup` | Trims the Docker and Go caches after a push run. |
 | `ci-report` | Gives each stage a check run (the Pipelines' report task). |
-| `ci-report follow` | Gives each stage a check run as soon as it ends, from the `ci` pod's step log, and marks the stages that never ended when that pod dies (the Pipelines' report-live task, beside `ci`). |
+| `ci-report follow` | Gives each stage a check run as soon as it ends (a failed one with its failing tests and the end of its log), from the `ci` pod's step log, and marks the stages that never ended when that pod dies (the Pipelines' report-live task, beside `ci`). |
 | `ci-pr-labels` | A pull request's labels, for the test guard. |
 
 No pod holds a credential: registrygate pushes images for the `ci-release`
