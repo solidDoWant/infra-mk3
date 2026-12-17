@@ -8,8 +8,8 @@ name: ""
 # refuses to cancel superseded runs (the cancel-in-progress annotation) while a
 # limit is set.
 concurrencyLimit: 2
-# The repository's default branch. Successful push builds on it refresh the
-# golden Docker cache (ci/tekton/docker/promoter).
+# The repository's default branch. Push builds on it (of docker.goldenPipelines)
+# refresh the golden Docker cache (ci/tekton/docker/promoter).
 defaultBranch: master
 # The shared docker Task (ci/tekton/docker).
 docker:
@@ -18,6 +18,13 @@ docker:
   # next build. Lowering it applies once the golden cache has been replaced by
   # a build at the new size (a clone can't be smaller than its snapshot).
   cacheVolumeSize: 20Gi
+  # The pipelines whose default-branch push builds may become the golden
+  # cache: a regular expression matched against the PipelineRun's name in the
+  # repository's .tekton/ (Pipelines-as-Code's original-prname label). Empty
+  # means the main CI pipeline, ^<name>-push$. Other push pipelines (image
+  # builds) clone the golden and add little to it, so promoting them would
+  # only carry the old cache forward and use up the once-a-day promotion.
+  goldenPipelines: ""
   registrygate:
     # Send builds' pulls (and pushes) of the registries registrygate stands
     # in for (ghcr.io, Harbor, ...) through the proxy, authenticated with the

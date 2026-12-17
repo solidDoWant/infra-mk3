@@ -3,6 +3,15 @@
 # its default branch to be the project's golden cache, which later builds clone
 # (../../golden-clone-policy.yaml).
 #
+# Only builds of the project's golden pipelines qualify (the namespace's
+# ci.home.arpa/docker-cache-golden-pipelines annotation, a regular expression
+# matched against the PipelineRun's name in the repository's .tekton/, by
+# default ^<project>-push$: its main CI pipeline). Other push pipelines, such
+# as image builds, clone the golden, finish in minutes and leave it as it was;
+# when they could promote, they took 7 of 9 promotions (2026-12-16/17), and with
+# the once-a-day limit below the main pipeline's caches (compile caches,
+# result caches) then waited a day or more to reach the golden.
+#
 # Finished means succeeded, or failed on its own (reason Failed). A failed
 # master build's caches are as valid as a passing one's (content-addressed
 # layers and compile caches). Promoting only passing builds deadlocked: a
@@ -70,12 +79,15 @@ run_cache_pvc() {
 }
 
 promote_namespace() {
-  local ns="$1" branch run snapshot pvc
+  local ns="$1" branch pipelines run snapshot pvc
   branch="$(kubectl get namespace "$ns" -o jsonpath='{.metadata.annotations.ci\.home\.arpa/default-branch}')"
   [ -n "$branch" ] || return 0
+  pipelines="$(kubectl get namespace "$ns" -o jsonpath='{.metadata.annotations.ci\.home\.arpa/docker-cache-golden-pipelines}')"
+  [ -n "$pipelines" ] || return 0
 
-  # Newest finished push build on the default branch (see the header). The
-  # branch annotation is the pushed ref (refs/heads/<branch>).
+  # Newest finished push build of a golden pipeline on the default branch
+  # (see the header). The branch annotation is the pushed ref
+  # (refs/heads/<branch>).
   # PipelineRuns whose ci TaskRun reported every stage as skipped.
   local skipped
   skipped="$(kubectl -n "$ns" get taskruns -l tekton.dev/pipelineTask=ci -o json | jq -c '
@@ -83,9 +95,10 @@ promote_namespace() {
       | select(any(.status.results[]?; .name == "output"
           and ((.value | try fromjson catch []) as $s | ($s | length) > 0 and all($s[]; .result == "skipped"))))
       | .metadata.labels["tekton.dev/pipelineRun"]]')"
-  run="$(kubectl -n "$ns" get pipelineruns -l pipelinesascode.tekton.dev/event-type=push -o json | jq -r --arg b "$branch" --argjson skipped "$skipped" '
+  run="$(kubectl -n "$ns" get pipelineruns -l pipelinesascode.tekton.dev/event-type=push -o json | jq -r --arg b "$branch" --arg p "$pipelines" --argjson skipped "$skipped" '
     [.items[]
       | select((.metadata.annotations["pipelinesascode.tekton.dev/branch"] // "" | ltrimstr("refs/heads/")) == $b)
+      | select(.metadata.labels["pipelinesascode.tekton.dev/original-prname"] // "" | test($p))
       | select(.metadata.name as $n | $skipped | index($n) | not)
       | select(any(.status.conditions[]?; .type == "Succeeded"
           and (.status == "True" or (.status == "False" and .reason == "Failed"))))]
