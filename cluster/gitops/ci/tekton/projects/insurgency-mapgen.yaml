@@ -64,5 +64,10 @@ spec:
     docker:
       # Two image builds at most at once, each holding its layers twice (build and export).
       cacheVolumeSize: 30Gi
+      # The CI stages keep their JAX compile, mypy and uv caches on the ci-push
+      # run's disk. The image builds (builder-image-push) finish more often and
+      # used to win the once-a-day promotion with a disk cloned from an older
+      # golden, so the compile caches stayed up to days old.
+      goldenPipeline: ci-push
       registrygate:
         harborHost: harbor.${SECRET_PUBLIC_DOMAIN_NAME}

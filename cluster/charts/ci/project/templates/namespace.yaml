@@ -55,3 +55,8 @@ metadata:
     ci.home.arpa/release-refs: {{ .Values.release.refs | quote }}
     # Read by the ci-docker-cache-golden Kyverno policy.
     ci.home.arpa/docker-cache-size: {{ .Values.docker.cacheVolumeSize | quote }}
+    {{- with .Values.docker.goldenPipeline }}
+    # Read by the docker cache promoter: only push runs of this Pipeline
+    # become the golden cache.
+    ci.home.arpa/golden-pipeline: {{ . | quote }}
+    {{- end }}

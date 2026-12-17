@@ -16,7 +16,11 @@
 # Only those builds can promote: Pipelines-as-Code sets the event-type label
 # and branch annotation on PipelineRuns itself, overwriting anything a
 # repository's .tekton/ files declare, so PR builds and builds of other
-# branches never qualify. Snapshot names derive from the PipelineRun, so
+# branches never qualify. A namespace with the golden-pipeline annotation
+# promotes only push runs of that Pipeline (Tekton's tekton.dev/pipeline
+# label): its other pipelines' disks are clones of an older golden, without
+# what the CI stages wrote since (compile caches), so promoting one would
+# set those caches back. Snapshot names derive from the PipelineRun, so
 # promoting the same run twice (another replica, a resync) is a no-op.
 set -euo pipefail
 
@@ -73,6 +77,8 @@ promote_namespace() {
   local ns="$1" branch run snapshot pvc
   branch="$(kubectl get namespace "$ns" -o jsonpath='{.metadata.annotations.ci\.home\.arpa/default-branch}')"
   [ -n "$branch" ] || return 0
+  local pipeline
+  pipeline="$(kubectl get namespace "$ns" -o jsonpath='{.metadata.annotations.ci\.home\.arpa/golden-pipeline}')"
 
   # Newest finished push build on the default branch (see the header). The
   # branch annotation is the pushed ref (refs/heads/<branch>).
@@ -83,9 +89,10 @@ promote_namespace() {
       | select(any(.status.results[]?; .name == "output"
           and ((.value | try fromjson catch []) as $s | ($s | length) > 0 and all($s[]; .result == "skipped"))))
       | .metadata.labels["tekton.dev/pipelineRun"]]')"
-  run="$(kubectl -n "$ns" get pipelineruns -l pipelinesascode.tekton.dev/event-type=push -o json | jq -r --arg b "$branch" --argjson skipped "$skipped" '
+  run="$(kubectl -n "$ns" get pipelineruns -l pipelinesascode.tekton.dev/event-type=push -o json | jq -r --arg b "$branch" --arg p "$pipeline" --argjson skipped "$skipped" '
     [.items[]
       | select((.metadata.annotations["pipelinesascode.tekton.dev/branch"] // "" | ltrimstr("refs/heads/")) == $b)
+      | select($p == "" or .metadata.labels["tekton.dev/pipeline"] == $p)
       | select(.metadata.name as $n | $skipped | index($n) | not)
       | select(any(.status.conditions[]?; .type == "Succeeded"
           and (.status == "True" or (.status == "False" and .reason == "Failed"))))]

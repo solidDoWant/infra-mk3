@@ -18,6 +18,12 @@ docker:
   # next build. Lowering it applies once the golden cache has been replaced by
   # a build at the new size (a clone can't be smaller than its snapshot).
   cacheVolumeSize: 20Gi
+  # The Tekton Pipeline whose push runs may become the golden cache
+  # (ci/tekton/docker/promoter). Empty: any push run on the default branch.
+  # A project whose test caches live on the disk of one pipeline (ci-push)
+  # names it, so a run of another pipeline (an image build) that finished
+  # later doesn't replace that cache with an older copy.
+  goldenPipeline: ""
   registrygate:
     # Send builds' pulls (and pushes) of the registries registrygate stands
     # in for (ghcr.io, Harbor, ...) through the proxy, authenticated with the
