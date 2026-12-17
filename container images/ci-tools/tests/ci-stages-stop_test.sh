@@ -37,12 +37,14 @@ EOF
 # The GitHub API check: any HTTP answer passes.
 python3 -u -m http.server --bind 127.0.0.1 0 >"$dir/http.log" 2>&1 &
 server=$!
-for _ in $(seq 50); do
+# Up to 30 s: on a busy CI pod, Python's start-up alone can take several seconds.
+for _ in $(seq 300); do
 	port=$(grep -o 'port [0-9]*' "$dir/http.log" | cut -d' ' -f2 || true)
 	[ -n "$port" ] && break
+	kill -0 "$server" 2>/dev/null || break
 	sleep 0.1
 done
-[ -n "$port" ] || fail "the fake GitHub API did not start"
+[ -n "$port" ] || fail "the fake GitHub API did not start: $(cat "$dir/http.log")"
 export CI_GITHUB_API_URL="http://127.0.0.1:$port"
 
 cat >"$dir/bin/ci-image" <<'EOF'
