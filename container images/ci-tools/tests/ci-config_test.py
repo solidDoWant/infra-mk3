@@ -66,6 +66,14 @@ class Checking(unittest.TestCase):
         self.assertEqual(config["superseded-check"], "./check.sh")
         self.assertInvalid("version: 1\nsuperseded-check: ''\nstages:\n  a:\n    run: x\n", "superseded-check")
 
+    def test_a_prepare_command_is_a_command(self):
+        self.assertIsNone(load("version: 1\nstages:\n  a:\n    run: x\n")["prepare"])
+        config = load("version: 1\nprepare: ./plan.sh\nstages:\n  a:\n    run: x\n")
+        self.assertEqual(config["prepare"], "./plan.sh")
+        self.assertInvalid("version: 1\nprepare: ''\nstages:\n  a:\n    run: x\n", "prepare")
+        # Its log is $out/prepare.log, so no stage may take the name.
+        self.assertInvalid("version: 1\nstages:\n  prepare:\n    run: x\n", "`prepare` is reserved")
+
     def test_the_version_must_be_1(self):
         self.assertInvalid("version: 2\nstages:\n  a:\n    run: x\n", "version: must be 1")
 

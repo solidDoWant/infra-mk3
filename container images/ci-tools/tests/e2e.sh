@@ -73,6 +73,21 @@ grep -q '"result": *"passed"\|"result": *"failed"' "$w/output" && fail "a supers
 grep -q '"note": *"superseded: newer-commit"' "$w/output" || fail "the skipped stages carry no note: $(cat "$w/output")"
 [ -e "$w/with-runs" ] && fail "the with job ran on a superseded commit"
 
+echo "=== pull request: the prepare command shares a folder and skips a stage before it starts"
+setup "$ws/e2e-prepare"
+(cd "$w/origin" && cat >>ci.yaml <<'EOF2'
+prepare: 'echo planned >"$CI_SHARED_DIR/plan" && echo "unit nothing to test" >"$CI_SHARED_DIR/skip"'
+EOF2
+# shellcheck disable=SC2016 # $CI_SHARED_DIR is the stage's, not this shell's
+sed -i 's|^    run: make lint$|    run: grep -qx planned "$CI_SHARED_DIR/plan" \&\& ! touch "$CI_SHARED_DIR/x" 2>/dev/null \&\& make lint|' ci.yaml
+git_ci commit -qam prepare)
+change 'echo notes >notes.txt'
+step pull_request "$(head_of pr)" || fail "prepare pull request run failed: $(cat "$w/output")"
+grep -q '"name": *"unit", *"result": *"skipped"' "$w/output" || fail "unit was not skipped: $(cat "$w/output")"
+grep -q '"note": *"nothing to test"' "$w/output" || fail "the skipped stage carries no note: $(cat "$w/output")"
+grep -q '"name": *"lint", *"result": *"passed"' "$w/output" || fail "lint did not read the shared plan read-only: $(cat "$w/output")"
+[ ! -e "$w/ci/out/unit.stats" ] || fail "a container ran for the skipped stage"
+
 echo "=== pull request: a docs-only change runs only docs and the test guard"
 setup "$ws/e2e-pr"
 change 'echo "More words." >>README.md'
