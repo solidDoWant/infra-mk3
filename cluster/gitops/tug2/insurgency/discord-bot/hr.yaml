@@ -113,9 +113,19 @@ spec:
               # service account signing key changes, update the issuer's keys there.
               # The rule, organization and service account IDs come from the secret.
               ANTHROPIC_IDENTITY_TOKEN_FILE: /var/run/secrets/anthropic.com/token
+              # The per-round player traces (backend/traces), for map_playback's movement,
+              # through the internal gateway like mapgen's workers (netpol.yaml).
+              TRACE_S3_ENDPOINT: https://s3.${SECRET_PUBLIC_DOMAIN_NAME}
+              TRACE_S3_BUCKET: tug2-traces
             envFrom:
               - secretRef:
                   name: discord-bot
+              # The trace bucket's credentials (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY),
+              # from its claim in this namespace (backend/traces), for map_playback's
+              # movement. The bot only reads, though the claim's one user can also write
+              # (Rook gives a claim a single user).
+              - secretRef:
+                  name: tug2-traces
             ports:
               - name: health
                 containerPort: &health_port 8080
@@ -155,7 +165,9 @@ spec:
             resources:
               requests:
                 cpu: 10m
-                memory: &memory 128Mi
+                # map_playback's video encode takes about 110 MiB on top of the bot's
+                # usual ~45 MiB, plus a few MiB of positions per round trace.
+                memory: &memory 384Mi
               limits:
                 memory: *memory
         pod:
