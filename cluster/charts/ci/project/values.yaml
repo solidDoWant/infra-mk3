@@ -11,6 +11,18 @@ concurrencyLimit: 2
 # The repository's default branch. Push builds on it (of docker.goldenPipelines)
 # refresh the golden Docker cache (ci/tekton/docker/promoter).
 defaultBranch: master
+# Cancel superseded default-branch push builds that haven't started
+# (ci/tekton/push-canceller). Every 2 minutes, of the unfinished push runs of
+# `pipeline` on defaultBranch, all but the newest are cancelled unless their ci
+# pod is already on a node. For projects whose default-branch builds queue
+# (e.g. one at a time) and that can't use cancel-in-progress, which would also
+# stop the running build. Runs held in Pipelines-as-Code's concurrency queue
+# are left alone.
+cancelSupersededPush:
+  enabled: false
+  # The push pipeline's name in the repository's .tekton/ (Pipelines-as-Code's
+  # original-prname label). Empty means the main CI pipeline, <name>-push.
+  pipeline: ""
 # The shared docker Task (ci/tekton/docker).
 docker:
   # Size of each build's local Docker cache volume (the golden cache clone),

@@ -1,0 +1,18 @@
+{{- if .Values.cancelSupersededPush.enabled }}
+---
+# Lets the push canceller (ci/ci-push-canceller) cancel this project's
+# superseded default-branch push builds before they start.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ci-push-canceller
+  namespace: {{ include "ci-project.namespace" . }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: ci-push-canceller
+subjects:
+  - kind: ServiceAccount
+    name: ci-push-canceller
+    namespace: ci
+{{- end }}

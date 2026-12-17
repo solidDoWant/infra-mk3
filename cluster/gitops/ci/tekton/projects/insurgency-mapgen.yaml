@@ -35,6 +35,10 @@ spec:
       # Up to 3 pods a run (ci, labels, report); image builds add clone,
       # build and affinity-assistant pods.
       pods: 32
+    # Master push builds run one at a time and queue behind the running one
+    # on busy days; cancel the superseded ones that haven't started.
+    cancelSupersededPush:
+      enabled: true
     # Publishes from master: each image is pushed on master pushes that change it
     # (.tekton/images/*-push.yaml in the repository).
     release:
