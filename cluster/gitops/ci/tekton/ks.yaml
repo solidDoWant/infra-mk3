@@ -120,6 +120,26 @@ spec:
     # The ci-docker-cache storage class and its pool
     - name: rook-ceph-cluster
 ---
+# Cancels superseded default-branch push builds that haven't started, in the
+# project namespaces that opt in (push-canceller/). The objects set their own
+# namespace (ci, cluster-scoped).
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  namespace: flux-system
+  name: &app_name tekton-push-canceller
+spec:
+  commonMetadata:
+    labels:
+      app.kubernetes.io/name: *app_name
+  interval: 5m
+  path: /cluster/gitops/ci/tekton/push-canceller
+  prune: true
+  sourceRef:
+    kind: GitRepository
+    name: infra-mk3
+  wait: true
+---
 # Other shared Tasks (tasks/<name>/), for pipelines to reference through the
 # cluster resolver from ci-tekton.
 apiVersion: kustomize.toolkit.fluxcd.io/v1
