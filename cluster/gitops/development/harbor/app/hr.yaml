@@ -20,15 +20,6 @@ spec:
         matchOIDCIdentity:
           - issuer: ^https://token\.actions\.githubusercontent\.com$
             subject: ^https://github\.com/home-operations/charts-mirror/\.github/workflows/app-builder\.yaml@refs/.+$
-  valuesFrom:
-    - kind: ConfigMap
-      name: harbor-registry-bucket-hr-config
-      valuesKey: regionendpoint
-      targetPath: persistence.imageChartStorage.s3.regionendpoint
-    - kind: ConfigMap
-      name: harbor-registry-bucket-hr-config
-      valuesKey: bucket
-      targetPath: persistence.imageChartStorage.s3.bucket
   # This is not HA. The HA support is pretty terrible and is missing a support for a ton of basic features
   # like mTLS DB auth and redis failover. Run with a single instance of each component until I get time to
   # fix this mess.
@@ -58,7 +49,9 @@ spec:
         disableredirect: true
         type: s3
         s3:
-          # Bucket and endpoint are set via valuesFrom above
+          # The bucket is fixed by ../backend/s3/bucketclaim.yaml.
+          bucket: harbor-registry
+          regionendpoint: https://s3.${SECRET_PUBLIC_DOMAIN_NAME}:443
           existingSecret: harbor-registry-bucket-credentials
     existingSecretAdminPassword: harbor-admin-credentials
     ipFamily:
