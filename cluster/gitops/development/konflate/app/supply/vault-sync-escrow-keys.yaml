@@ -1,0 +1,14 @@
+---
+# Stand-in values for the SOPS-encrypted keys of
+# productivity/vault-sync/app/escrow-keys.sops.yaml that the vault-sync
+# HelmRelease reads through valuesFrom. flate can't decrypt them. Every value
+# is a placeholder: never put a real value here, since it appears in the
+# rendered diff.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: vault-sync-escrow-keys
+  namespace: productivity
+stringData:
+  escrow.recipient: placeholder-escrow-recipient
+  signing.pub: placeholder-signing-key

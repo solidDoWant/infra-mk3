@@ -70,6 +70,10 @@ spec:
       serviceMonitor:
         enabled: true
         interval: *scrape_interval
+        # Skip the chart's check for the ServiceMonitor CRD, which the cluster
+        # has. Offline renders (konflate) have no API server to find it on,
+        # so the check fails there.
+        trustCRDsExist: true
     envoy:
       prometheus:
         serviceMonitor:

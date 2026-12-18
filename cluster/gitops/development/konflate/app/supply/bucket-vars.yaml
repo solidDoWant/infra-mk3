@@ -1,0 +1,75 @@
+---
+# Stand-ins for the bucket ConfigMaps that only exist at runtime: the ones
+# ObjectBucketClaims create, and the ones Kyverno policies build from them
+# (the build-*-vars and build-*-url policies next to each app). HelmReleases
+# read them through valuesFrom. Every value is a placeholder.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: vault-sync
+  namespace: productivity
+data:
+  BUCKET_NAME: placeholder-bucket
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: temporal-archival-hr-vars
+  namespace: data
+data:
+  endpoint: https://s3.placeholder.invalid:443
+  uri: s3://placeholder-bucket
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: harbor-registry-bucket-hr-config
+  namespace: development
+data:
+  regionendpoint: https://s3.placeholder.invalid:443
+  bucket: placeholder-bucket
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: vault-sync-bucket-vars
+  namespace: productivity
+data:
+  endpoint: https://s3.placeholder.invalid:443
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: vault-sync-backup-vars
+  namespace: productivity
+data:
+  name: bucket
+  s3Path: s3://placeholder-bucket
+  endpoint: https://s3.placeholder.invalid:443
+  region: placeholder-region
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: authentik-media-backup-vars
+  namespace: security
+data:
+  s3Path: s3://placeholder-bucket
+  endpoint: https://s3.placeholder.invalid:443
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: teleport-audit-sessions-backup-vars
+  namespace: security
+data:
+  s3Path: s3://placeholder-bucket
+  endpoint: https://s3.placeholder.invalid:443
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: teleport-audit-sessions-url
+  namespace: security
+data:
+  url: s3://placeholder-bucket?endpoint=https://s3.placeholder.invalid:443&disablesse=true
