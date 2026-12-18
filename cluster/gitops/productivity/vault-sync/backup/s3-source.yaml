@@ -1,0 +1,14 @@
+---
+# The backup's S3 source. It is a list entry, which Flux can only fill in
+# whole from valuesFrom, so its literal fields live here for hr.yaml to read.
+# The bucket is fixed by ../backend/s3/bucketclaim.yaml.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: vault-sync-backup-s3
+data:
+  name: bucket
+  s3Path: s3://vault-sync
+  endpoint: https://s3.${SECRET_PUBLIC_DOMAIN_NAME}:443
+  # Required when not using AWS S3; RGW ignores it
+  region: dummy-value

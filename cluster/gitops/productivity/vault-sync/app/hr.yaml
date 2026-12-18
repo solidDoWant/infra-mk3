@@ -31,9 +31,11 @@ spec:
               name: vault-sync-postgres-serving-cert
               key: ca.crt
       s3:
-        # bucket and endpoint are set from the OBC via valuesFrom below. The
-        # endpoint is RGW behind the internal gateway, which serves a publicly
-        # trusted cert, so no extra CA is needed.
+        # The bucket is fixed by ../backend/s3/bucketclaim.yaml. The endpoint
+        # is RGW behind the internal gateway, which serves a publicly trusted
+        # cert, so no extra CA is needed.
+        bucket: vault-sync
+        endpoint: https://s3.${SECRET_PUBLIC_DOMAIN_NAME}:443
         credentials:
           secretName: vault-sync # Created by the OBC
       oidc:
@@ -130,14 +132,6 @@ spec:
                 limits:
                   memory: *memory
   valuesFrom:
-    - kind: ConfigMap
-      name: vault-sync # Created by the OBC
-      valuesKey: BUCKET_NAME
-      targetPath: config.s3.bucket
-    - kind: ConfigMap
-      name: vault-sync-bucket-vars
-      valuesKey: endpoint
-      targetPath: config.s3.endpoint
     - kind: Secret
       name: vault-sync-escrow-keys
       valuesKey: escrow.recipient
