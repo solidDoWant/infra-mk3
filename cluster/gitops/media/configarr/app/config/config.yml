@@ -663,13 +663,12 @@ sonarr:
         assign_scores_to:
           - name: Any Quality
 
-# Seerr (experimental in configarr). Seerr's own git-managed settings.json
-# (media/seerr) seeds Seerr; the keys below are owned by configarr, and the
-# seerr init container keeps their live values across restarts instead of
-# resetting them. Keep the two lists in step: main (minus apiKey and
-# mediaServerType), radarr, sonarr, notifications, and jellyfin
-# ip/port/useSsl/urlBase/libraries. The Jellyfin API key, external hostname,
-# jobs and network settings stay in settings.json.
+# Seerr (experimental in configarr). Seerr's git-managed settings.json
+# (media/seerr/app/seerr-settings.sops.yaml) holds everything configarr
+# doesn't manage: the Jellyfin API key and external hostname, jobs, network,
+# etc. The seerr init container merges it onto the live settings on every
+# start, overwriting only the keys it contains. Don't add the keys below to
+# it, or each Seerr restart will reset them.
 seerr:
   seerr:
     base_url: http://seerr.media.svc.cluster.local:5055
