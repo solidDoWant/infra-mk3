@@ -11,8 +11,8 @@ spec:
       interval: 1h
       url: oci://ghcr.io/home-operations/charts/konflate
       ref:
-        tag: 0.7.2
-        digest: sha256:cc57d9dc0272428b99a14add1d70b77a3468732633359a2232cfd61efb555e68
+        tag: 0.7.3
+        digest: sha256:c585352058c55611fdb995d8b41c47ec8f8ab22b1adad4943d6a9409b3ee52ef
       verify:
         provider: cosign
         matchOIDCIdentity:
@@ -20,15 +20,6 @@ spec:
             subject: ^https://github\.com/home-operations/konflate/\.github/workflows/release\.yaml@refs/tags/.+$
   values:
     fullnameOverride: konflate
-    # Unreleased build of konflate's main branch, for KONFLATE_SUPPLY
-    # (home-operations/konflate#783). Switch back to the chart's default image
-    # (drop this block) once the chart is on 0.7.3 or later.
-    image:
-      repository: ghcr.io/home-operations/konflate
-      tag: main@sha256:37b9458ee4db1a054e23437274528cdd427b4e03cd5e8cb89fc6434c7163586c
-      # The chart's default digest would take precedence over the tag.
-      digest: ""
-
     config:
       repo: github://solidDoWant/infra-mk3
       # The folder holding the root Kustomization (infra-mk3). From the repo
