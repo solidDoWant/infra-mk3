@@ -7,6 +7,10 @@
 # applied by the flux-sources Kustomization, which itself reads from it. flate
 # 0.8.1+ loops forever re-fetching it on that layout, until it runs out of
 # memory. Supplying it lets flate resolve it up front.
+#
+# Encrypted values a chart can't render without get a placeholder fallback
+# where they are used (Flux substitution, "VAR:=placeholder-<app>-..."),
+# instead of a file here.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 configMapGenerator:

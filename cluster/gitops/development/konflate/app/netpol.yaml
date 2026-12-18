@@ -49,9 +49,10 @@ specs:
           # OCI charts: Quay and its blob CDN
           - matchName: quay.io
           - matchPattern: "*.quay.io"
-          # OCI charts: registry.k8s.io and the Artifact Registry mirrors it
-          # redirects blob downloads to
+          # OCI charts: registry.k8s.io and where it redirects blob downloads
+          # to (its Fastly CDN, or Artifact Registry mirrors)
           - matchName: registry.k8s.io
+          - matchName: cdn.registry.k8s.io
           - matchPattern: "*.pkg.dev"
           # HTTPS Helm repositories (flux-system/flux/sources/helm)
           - matchName: bokysan.github.io
