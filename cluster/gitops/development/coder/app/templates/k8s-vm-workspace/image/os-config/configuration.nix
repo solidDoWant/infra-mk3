@@ -26,7 +26,7 @@
       (final: prev: {
         coder = prev.coder.overrideAttrs (old: rec {
           # renovate: datasource=github-releases depName=coder/coder
-          version = "2.40.1";
+          version = "2.40.2";
           src = prev.fetchurl {
             url = "https://github.com/coder/coder/releases/download/v${version}/coder_${version}_linux_amd64.tar.gz";
             hash = "sha256-kE7U/9mCIYunM+BvKmKvltHWZ1+7j1dYzCTRXbHFO14=";
