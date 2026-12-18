@@ -15,23 +15,6 @@ spec:
         namespace: flux-system
         name: temporal-charts
       version: 1.9.0
-  valuesFrom:
-    - kind: ConfigMap
-      name: &archival_hr_vars temporal-archival-hr-vars
-      valuesKey: endpoint
-      targetPath: server.archival.history.provider.s3store.endpoint
-    - kind: ConfigMap
-      name: *archival_hr_vars
-      valuesKey: endpoint
-      targetPath: server.archival.visibility.provider.s3store.endpoint
-    - kind: ConfigMap
-      name: *archival_hr_vars
-      valuesKey: uri
-      targetPath: server.namespaceDefaults.archival.history.URI
-    - kind: ConfigMap
-      name: *archival_hr_vars
-      valuesKey: uri
-      targetPath: server.namespaceDefaults.archival.visibility.URI
   values:
     # Temporal 1.30+: shims are no longer needed.
     shims:
@@ -131,8 +114,7 @@ spec:
 
       # Cluster-level archival. The chart pastes this verbatim under the
       # server `archival:` key (NOT `server.config.archival` — that path is
-      # silently ignored). The s3store `endpoint` field is filled in by
-      # `valuesFrom` above from the Kyverno-generated ConfigMap.
+      # silently ignored).
       archival:
         history: &archival_config
           state: enabled
@@ -141,14 +123,20 @@ spec:
             s3store:
               region: us-east-1
               s3ForcePathStyle: true
+              endpoint: https://s3.${SECRET_PUBLIC_DOMAIN_NAME}:443
         visibility: *archival_config
 
+      # Applies only to namespaces created from now on: each existing
+      # namespace keeps the URI it was created with.
       namespaceDefaults:
         archival:
+          # The bucket is fixed by ../backend/s3/bucketclaim.yaml.
           history:
             state: enabled
+            URI: &archival_uri s3://temporal-archival
           visibility:
             state: enabled
+            URI: *archival_uri
 
       # Dynamic config — rendered into temporal-dynamic-config ConfigMap and
       # mounted at /etc/temporal/dynamic_config/dynamic_config.yaml. Each key
