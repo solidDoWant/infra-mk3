@@ -31,47 +31,62 @@ spec:
         podDisruptionBudget:
           minAvailable: 1
         initContainers:
-          # Overwrites /app/config/settings.json from the source Secret on every
-          # pod start. Settings are managed in Git; UI changes are ephemeral by
-          # design. Two substitution layers feed the final file:
-          #   - Flux postBuild substitutes ${SECRET_*} from cluster-secrets when
-          #     the source Secret is applied (see seerr-settings.yaml).
-          #   - This init container substitutes __<NAME>__ markers using env
-          #     vars sourced from in-cluster Secrets, avoiding the need to
-          #     duplicate *arr API keys into cluster-secrets.
+          # Builds /app/config/settings.json on every pod start by deep-merging
+          # the git-managed source Secret onto the live file:
+          #   - Keys in the source Secret overwrite the live values, so UI
+          #     changes to them are lost on restart. Arrays are replaced whole.
+          #   - Keys missing from it keep their live values. These are the keys
+          #     configarr (media/configarr) manages through Seerr's API: main
+          #     (except mediaServerType), radarr, sonarr, notifications, and
+          #     jellyfin ip/port/useSsl/urlBase/libraries. On a new PVC they
+          #     start at Seerr's defaults until configarr's next run.
+          #   - main.apiKey comes from the seerr-api-key Secret, which configarr
+          #     also reads.
+          # Flux postBuild substitutes ${SECRET_*} from cluster-secrets in the
+          # source Secret when it's applied.
           settings-init:
             image: &image
               repository: ghcr.io/seerr-team/seerr
               tag: v3.5.2@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2
             env:
-              RADARR_API_KEY:
+              SEERR_API_KEY:
                 secretKeyRef:
-                  name: radarr-api-key
-                  key: API_KEY
-              SONARR_API_KEY:
-                secretKeyRef:
-                  name: sonarr-api-key
+                  name: seerr-api-key
                   key: API_KEY
             command:
-              - sh
-              - -c
-              # The settings.json source contains literal ${RADARR_API_KEY} and
-              # ${SONARR_API_KEY} placeholders that need to reach sed verbatim.
-              # Two layers of escaping:
-              #   - Flux postBuild: $$ → $ (so $${...} survives substitution as
-              #     ${...} in the rendered manifest).
-              #   - Shell double-quotes: \$ → $ (so the sed pattern receives a
-              #     literal ${...} instead of expanding the env var).
-              # Replacement side: $$VAR (no braces) passes through Flux untouched,
-              # then shell expands $VAR to the env var value.
+              - node
+              - -e
               - |
-                set -eu
-                sed \
-                  -e "s|\$${RADARR_API_KEY}|$$RADARR_API_KEY|g" \
-                  -e "s|\$${SONARR_API_KEY}|$$SONARR_API_KEY|g" \
-                  /etc/seerr/settings-source/settings.json \
-                  > /app/config/settings.json
-                chmod 0640 /app/config/settings.json
+                const fs = require("fs");
+                const sourcePath = "/etc/seerr/settings-source/settings.json";
+                const targetPath = "/app/config/settings.json";
+
+                const source = JSON.parse(fs.readFileSync(sourcePath, "utf8"));
+
+                let live = {};
+                try {
+                  live = JSON.parse(fs.readFileSync(targetPath, "utf8"));
+                } catch (error) {
+                  if (error.code !== "ENOENT") {
+                    console.error("Unreadable " + targetPath + ", replacing it: " + error.message);
+                  }
+                }
+
+                const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+                const merge = (current, desired) => {
+                  if (!isObject(current) || !isObject(desired)) return desired;
+                  const out = { ...current };
+                  for (const [key, value] of Object.entries(desired)) out[key] = merge(current[key], value);
+                  return out;
+                };
+
+                const settings = merge(live, source);
+                settings.main = { ...settings.main, apiKey: process.env.SEERR_API_KEY };
+
+                const tempPath = targetPath + ".tmp";
+                fs.writeFileSync(tempPath, JSON.stringify(settings, null, 1), { mode: 0o640 });
+                fs.chmodSync(tempPath, 0o640);
+                fs.renameSync(tempPath, targetPath);
           # Native sidecar: terminates Seerr's plaintext postgres connection on
           # 127.0.0.1:5432 and proxies to the postgres cluster with mTLS. Seerr's
           # pg driver doesn't reload TLS certs from disk after a connection is
