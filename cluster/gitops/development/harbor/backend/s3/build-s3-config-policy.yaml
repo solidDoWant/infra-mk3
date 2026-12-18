@@ -24,6 +24,9 @@ spec:
           data:
             REGISTRY_STORAGE_S3_ACCESSKEY: "{{ request.object.data.AWS_ACCESS_KEY_ID }}"
             REGISTRY_STORAGE_S3_SECRETKEY: "{{ request.object.data.AWS_SECRET_ACCESS_KEY }}"
+    # Unused: the harbor HelmRelease sets the bucket and endpoint itself. It
+    # stays because Kyverno refuses to remove a rule from a generate policy in
+    # place.
     - name: build-harbor-registry-bucket-config
       match:
         any:
