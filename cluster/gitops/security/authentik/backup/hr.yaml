@@ -36,7 +36,9 @@ spec:
         cluster:
           name: authentik-postgres
         s3:
+          s3Path: s3://authentik-media
           credentials:
+            endpoint: https://s3.${SECRET_PUBLIC_DOMAIN_NAME}:443
             # Required when not using AWS S3
             region: dummy-value
             s3ForcePathStyle: true
@@ -49,11 +51,3 @@ spec:
       name: authentik-media
       valuesKey: AWS_SECRET_ACCESS_KEY
       targetPath: jobConfig.configFile.s3.credentials.secretAccessKey
-    - kind: ConfigMap
-      name: authentik-media-backup-vars
-      valuesKey: endpoint
-      targetPath: jobConfig.configFile.s3.credentials.endpoint
-    - kind: ConfigMap
-      name: authentik-media-backup-vars
-      valuesKey: s3Path
-      targetPath: jobConfig.configFile.s3.s3Path
