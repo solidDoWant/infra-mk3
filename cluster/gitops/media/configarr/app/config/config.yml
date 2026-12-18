@@ -662,3 +662,101 @@ sonarr:
           - 1b3994c551cbb92a2c781af061f4ab44 # Scene
         assign_scores_to:
           - name: Any Quality
+
+# Seerr (experimental in configarr). Seerr's own git-managed settings.json
+# (media/seerr) seeds Seerr; the keys below are owned by configarr, and the
+# seerr init container keeps their live values across restarts instead of
+# resetting them. Keep the two lists in step: main (minus apiKey and
+# mediaServerType), radarr, sonarr, notifications, and jellyfin
+# ip/port/useSsl/urlBase/libraries. The Jellyfin API key, external hostname,
+# jobs and network settings stay in settings.json.
+seerr:
+  seerr:
+    base_url: http://seerr.media.svc.cluster.local:5055
+    api_key: !env SEERR_API_KEY
+
+    # Settings › General. Every key Seerr has, so none drift from git.
+    # defaultPermissions is Seerr's raw permission bitmask.
+    main_settings:
+      applicationTitle: Seerr
+      applicationUrl: ""
+      cacheImages: false
+      defaultPermissions: 1048752
+      defaultQuotas:
+        movie:
+          quotaLimit: 0
+          quotaDays: 7
+        tv:
+          quotaLimit: 0
+          quotaDays: 7
+      hideAvailable: false
+      hideBlocklisted: false
+      localLogin: true
+      mediaServerLogin: true
+      newPlexLogin: true
+      discoverRegion: ""
+      streamingRegion: ""
+      originalLanguage: ""
+      blocklistedTags: ""
+      blocklistedTagsLimit: 50
+      partialRequestsEnabled: true
+      enableSpecialEpisodes: false
+      locale: en
+      youtubeUrl: ""
+
+    # Profiles and folders are resolved by name through Seerr's connection
+    # test, so recreating "Any Quality" above (which changes its ID) doesn't
+    # break Seerr. Keys after `default` are Seerr API passthrough.
+    radarr_servers:
+      delete_unmanaged:
+        enabled: true
+      data:
+        - name: Radarr
+          url: http://radarr.media.svc.cluster.local:7878
+          api_key: !env RADARR_API_KEY
+          active_profile: Any Quality
+          active_directory: /mnt/library
+          tags: []
+          is_4k: false
+          default: true
+          minimumAvailability: inCinemas
+          syncEnabled: true
+          preventSearch: false
+          tagRequests: true
+
+    sonarr_servers:
+      delete_unmanaged:
+        enabled: true
+      data:
+        - name: Sonarr
+          url: http://sonarr.media.svc.cluster.local:8989
+          api_key: !env SONARR_API_KEY
+          active_profile: Any Quality
+          active_directory: /mnt/library
+          tags: []
+          anime_profile: Any Quality
+          anime_directory: /mnt/library
+          anime_tags: []
+          is_4k: false
+          default: true
+          animeSeriesType: anime
+          enableSeasonFolders: true
+          syncEnabled: true
+          preventSearch: false
+          tagRequests: true
+
+    # api_key and external_url are omitted: configarr keeps Seerr's current
+    # values, which come from settings.json.
+    media_server:
+      type: jellyfin
+      url: http://jellyfin.media.svc.cluster.local:8096
+      libraries:
+        - Movies
+        - Shows
+
+    # No agents are used. Agents can't be deleted, so this disables any agent
+    # that gets enabled in the UI.
+    notifications:
+      data: []
+      delete_unmanaged:
+        enabled: true

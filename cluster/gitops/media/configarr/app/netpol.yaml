@@ -51,4 +51,14 @@ specs:
           - ports:
               - port: "8989"
                 protocol: TCP
+      # Apply rendered config to the seerr API.
+      - toEndpoints:
+          - matchLabels:
+              app.kubernetes.io/name: seerr
+              app.kubernetes.io/controller: seerr
+              app.kubernetes.io/instance: seerr
+        toPorts:
+          - ports:
+              - port: "5055"
+                protocol: TCP
     # No ingress — configarr listens on no ports.
