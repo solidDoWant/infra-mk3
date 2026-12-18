@@ -4,7 +4,11 @@ kind: ObjectBucketClaim
 metadata:
   name: teleport-audit-sessions
 spec:
-  generateBucketName: teleport-audit-sessions
+  # A fixed name, so that HelmReleases can set it directly. The bucket was
+  # renamed from its generated name in place and taken over by this claim's
+  # Ceph user. A bucket policy grants that user the objects the earlier user
+  # wrote, whose ACLs still name it.
+  bucketName: teleport-audit-sessions
   storageClassName: ssd-replicated-object
   additionalConfig:
     maxObjects: "10000"
