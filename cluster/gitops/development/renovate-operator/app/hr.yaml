@@ -85,7 +85,7 @@ spec:
         # Canonical in-cluster OIDC origin; browser-facing endpoints are
         # rewritten to the public Authentik host by the proxy.
         issuerUrl: https://openid-configuration-proxy.security.svc.cluster.local/application/o/renovate/
-        clientId: ${SECRET_RENOVATE_AUTHENTIK_OIDC_CLIENT_ID}
+        clientId: ${SECRET_RENOVATE_AUTHENTIK_OIDC_CLIENT_ID:=placeholder-renovate-operator-client-id}
         existingSecret: renovate-operator-oidc
         secretKey: client-secret
         # Fixed key: sessions are encrypted cookies, so every replica must
