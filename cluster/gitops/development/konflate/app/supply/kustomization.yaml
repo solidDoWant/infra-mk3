@@ -8,9 +8,8 @@
 # 0.8.1+ loops forever re-fetching it on that layout, until it runs out of
 # memory. Supplying it lets flate resolve it up front.
 #
-# The other files stand in for objects that only exist at runtime (bucket
-# ConfigMaps built by ObjectBucketClaims and Kyverno) or whose values are
-# SOPS-encrypted. Their values are placeholders, never real ones: konflate
+# cluster-secrets.yaml stands in for SOPS-encrypted values that charts refuse
+# to render without. Its values are placeholders, never real ones: konflate
 # shows what a render reads from them in the PR's diff.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
@@ -18,9 +17,7 @@ configMapGenerator:
   - name: konflate-supply
     files:
       - infra-mk3-repo.yaml=../../../../flux-system/flux/sources/git/infra-mk3-repo.yaml
-      - bucket-vars.yaml
       - cluster-secrets.yaml
-      - vault-sync-escrow-keys.yaml
 generatorOptions:
   # Referenced by name from ../hr.yaml.
   disableNameSuffixHash: true
