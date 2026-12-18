@@ -5,6 +5,10 @@ metadata:
   name: vault-sync
 spec:
   generateBucketName: vault-sync
+  # The name the bucket was created with, written out so that HelmReleases can
+  # set it directly. Both name fields are immutable: generateBucketName stays,
+  # and the live claim already has this bucketName.
+  bucketName: vault-sync-7097cc0f-1149-4ddf-b99c-52b91d79b72d
   storageClassName: ssd-replicated-object
   additionalConfig:
     # One object per stored file version (content-addressed blobs).

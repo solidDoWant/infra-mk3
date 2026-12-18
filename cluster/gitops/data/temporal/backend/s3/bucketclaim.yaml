@@ -5,6 +5,10 @@ metadata:
   name: &name temporal-archival
 spec:
   generateBucketName: *name
+  # The name the bucket was created with, written out so that HelmReleases can
+  # set it directly. Both name fields are immutable: generateBucketName stays,
+  # and the live claim already has this bucketName.
+  bucketName: temporal-archival-569fb48d-fe93-40ec-8a43-fe93aab3eda3
   storageClassName: ssd-replicated-object
   additionalConfig:
     maxObjects: "1000000"

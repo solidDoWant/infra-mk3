@@ -5,6 +5,10 @@ metadata:
   name: teleport-audit-sessions
 spec:
   generateBucketName: teleport-audit-sessions
+  # The name the bucket was created with, written out so that HelmReleases can
+  # set it directly. Both name fields are immutable: generateBucketName stays,
+  # and the live claim already has this bucketName.
+  bucketName: teleport-audit-sessions-8dd7a263-4f98-4cc1-91a8-5ea19c1bca30
   storageClassName: ssd-replicated-object
   additionalConfig:
     maxObjects: "10000"

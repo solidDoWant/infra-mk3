@@ -1,5 +1,5 @@
 ---
-# cspell:words Addrs
+# cspell:words Addrs disablesse
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
@@ -25,12 +25,6 @@ spec:
         namespace: flux-system
         name: teleport-charts
       version: 18.11.16
-  valuesFrom:
-    # S3 URL
-    - kind: ConfigMap
-      name: teleport-audit-sessions-url
-      valuesKey: url
-      targetPath: auth.teleportConfig.teleport.storage.audit_sessions_uri
   values:
     # I'm pretty sure that the key in the chart docs is for the wrong path
     # This should cover both the chart docs, and what I think is the right path
@@ -66,6 +60,11 @@ spec:
               sslkey=/etc/teleport-backend/secrets/audit/client/tls.key&\
               sslmode=verify-full#\
               cert_reload_interval=5m"
+            # The bucket is fixed by ../backend/s3/bucketclaim.yaml.
+            audit_sessions_uri: "\
+              s3://teleport-audit-sessions-8dd7a263-4f98-4cc1-91a8-5ea19c1bca30?\
+              endpoint=https://s3.${SECRET_PUBLIC_DOMAIN_NAME}:443&\
+              disablesse=true"
             client_cert_reload_interval: 5m
         auth_service:
           authentication:

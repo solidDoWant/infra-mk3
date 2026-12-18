@@ -39,7 +39,10 @@ spec:
           audit:
             name: teleport-audit-postgres
         auditSessionLogs:
+          # The bucket is fixed by ../backend/s3/bucketclaim.yaml.
+          s3Path: s3://teleport-audit-sessions-8dd7a263-4f98-4cc1-91a8-5ea19c1bca30
           credentials:
+            endpoint: https://s3.${SECRET_PUBLIC_DOMAIN_NAME}:443
             # Required when not using AWS S3
             region: dummy-value
             s3ForcePathStyle: true
@@ -52,11 +55,3 @@ spec:
       name: teleport-audit-sessions
       valuesKey: AWS_SECRET_ACCESS_KEY
       targetPath: jobConfig.configFile.auditSessionLogs.credentials.secretAccessKey
-    - kind: ConfigMap
-      name: teleport-audit-sessions-backup-vars
-      valuesKey: endpoint
-      targetPath: jobConfig.configFile.auditSessionLogs.credentials.endpoint
-    - kind: ConfigMap
-      name: teleport-audit-sessions-backup-vars
-      valuesKey: s3Path
-      targetPath: jobConfig.configFile.auditSessionLogs.s3Path
