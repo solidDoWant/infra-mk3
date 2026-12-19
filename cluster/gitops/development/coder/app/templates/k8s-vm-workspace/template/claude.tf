@@ -1,8 +1,3 @@
-locals {
-  claude_code_group   = "claude-users"
-  allow_claude_access = contains(data.coder_workspace_owner.me.groups, local.claude_code_group)
-}
-
 # Parameters
 locals {
   claude_order_start = local.repo_setup_order_start + local.repo_setup_size
@@ -10,7 +5,7 @@ locals {
 }
 
 data "coder_parameter" "enable_claude_code" {
-  count = local.allow_claude_access ? 1 : 0
+  count = local.allow_cloud_llm_tools ? 1 : 0
 
   type        = "bool"
   name        = "Enable Claude Code"
@@ -22,12 +17,12 @@ data "coder_parameter" "enable_claude_code" {
 }
 
 locals {
-  enable_claude_code = local.allow_claude_access && tobool(data.coder_parameter.enable_claude_code[0].value)
+  enable_claude_code = local.allow_cloud_llm_tools && tobool(data.coder_parameter.enable_claude_code[0].value)
 }
 
 # Resources
 data "kubernetes_secret_v1" "claude_oauth_token" {
-  count = local.allow_claude_access ? 1 : 0
+  count = local.allow_cloud_llm_tools ? 1 : 0
 
   metadata {
     name      = "coder-claude-oauth-token"

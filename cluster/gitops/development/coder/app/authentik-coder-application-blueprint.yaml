@@ -133,15 +133,17 @@ stringData:
           order: 0
           group: !KeyOf coder-users-group
           target: !KeyOf coder-application
+      # Cloud AI coding tools (Claude Code, Antigravity) in workspaces. Coder's
+      # group sync maps this group by name to the Coder group cloud-llm-users.
       - model: authentik_core.group
-        id: coder-claude-users-group
+        id: coder-cloud-llm-users-group
         identifiers:
-          name: Coder Claude users
+          name: Coder cloud LLM users
         attrs:
           attributes:
             discord_role_id: "${SECRET_AUTHENTIK_CODER_USERS_DISCORD_ROLE_ID}"
       - model: authentik_policies.policybinding
         identifiers:
           order: 0
-          group: !KeyOf coder-claude-users-group
+          group: !KeyOf coder-cloud-llm-users-group
           target: !KeyOf coder-application
