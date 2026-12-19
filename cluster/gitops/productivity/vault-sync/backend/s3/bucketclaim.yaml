@@ -6,8 +6,10 @@ metadata:
 spec:
   # A fixed name, so that HelmReleases can set it directly. The bucket was
   # renamed from its generated name in place and taken over by this claim's
-  # Ceph user. The bucket policy below grants that user the objects the
-  # earlier user wrote, whose ACLs still name it.
+  # Ceph user, and every object (all versions) was moved to that user with
+  # `radosgw-admin bucket chown`, so no bucket policy is needed. (A hand-set
+  # policy wouldn't last: Rook resets each bucket's policy to the claim's
+  # bucketPolicy whenever the operator restarts.)
   bucketName: vault-sync
   storageClassName: ssd-replicated-object
   additionalConfig:
@@ -48,31 +50,6 @@ spec:
             "NoncurrentVersionExpiration": {
               "NoncurrentDays": 30
             }
-          }
-        ]
-      }
-    # Rook sets the bucket's policy to exactly this on every reconcile (and
-    # removes a policy set any other way), so it must live here. The principal
-    # is this claim's Ceph user, obc-<namespace>-<claim>-<claim UID>: recreating
-    # the claim changes it.
-    bucketPolicy: |
-      {
-        "Version": "2012-10-17",
-        "Statement": [
-          {
-            "Effect": "Allow",
-            "Principal": {
-              "AWS": [
-                "arn:aws:iam:::user/obc-productivity-vault-sync-a77d3253-cea2-496f-88bc-354ab8812bcb"
-              ]
-            },
-            "Action": [
-              "s3:*"
-            ],
-            "Resource": [
-              "arn:aws:s3:::vault-sync",
-              "arn:aws:s3:::vault-sync/*"
-            ]
           }
         ]
       }
