@@ -6,8 +6,8 @@ metadata:
 spec:
   # A fixed name, so that HelmReleases can set it directly. The bucket was
   # renamed from its generated name in place and taken over by this claim's
-  # Ceph user. A bucket policy grants that user the objects the earlier user
-  # wrote, whose ACLs still name it.
+  # Ceph user. The bucket policy below grants that user the objects the
+  # earlier user wrote, whose ACLs still name it.
   bucketName: harbor-registry
   storageClassName: ssd-replicated-object
   additionalConfig:
@@ -36,6 +36,31 @@ spec:
             "AbortIncompleteMultipartUpload": {
               "DaysAfterInitiation": 1
             }
+          }
+        ]
+      }
+    # Rook sets the bucket's policy to exactly this on every reconcile (and
+    # removes a policy set any other way), so it must live here. The principal
+    # is this claim's Ceph user, obc-<namespace>-<claim>-<claim UID>: recreating
+    # the claim changes it.
+    bucketPolicy: |
+      {
+        "Version": "2012-10-17",
+        "Statement": [
+          {
+            "Effect": "Allow",
+            "Principal": {
+              "AWS": [
+                "arn:aws:iam:::user/obc-development-harbor-registry-bucket-f46c0644-83c1-412f-9190-7af1060fa562"
+              ]
+            },
+            "Action": [
+              "s3:*"
+            ],
+            "Resource": [
+              "arn:aws:s3:::harbor-registry",
+              "arn:aws:s3:::harbor-registry/*"
+            ]
           }
         ]
       }
