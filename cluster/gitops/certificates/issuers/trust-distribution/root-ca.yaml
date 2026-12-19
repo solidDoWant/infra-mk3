@@ -33,12 +33,16 @@ spec:
         data:
           type: Opaque
           data:
+            # Also trust the pre-2026-12-18 copy of the root cert (same key,
+            # SHA-1 Subject Key Identifier). cert-manager 1.22 reissued the root
+            # with a SHA-256 SKI, so intermediates signed before that only chain
+            # to this copy. Drop it once every intermediate has renewed.
             # Match the TLS type format
             ca.crt: >-
-              {{ rootCAPubCert }}
+              {{ base64_encode(join(`""`, [base64_decode(rootCAPubCert), `"-----BEGIN CERTIFICATE-----\nMIIC1jCCAlugAwIBAgIRAN7jK/CpsKsEWOvVtz8x0nAwCgYIKoZIzj0EAwMwYTEL\nMAkGA1UEBhMCVVMxDzANBgNVBAgTBkthbnNhczESMBAGA1UEChMJaW5mcmEtbWsz\nMS0wKwYDVQQDEyRpbmZyYS1tazMgUm9vdCBDZXJ0aWZpY2F0ZSBBdXRob3JpdHkw\nHhcNMjUwNDI3MDcyMTQ1WhcNMzUwNDI3MTkyMTQ1WjBhMQswCQYDVQQGEwJVUzEP\nMA0GA1UECBMGS2Fuc2FzMRIwEAYDVQQKEwlpbmZyYS1tazMxLTArBgNVBAMTJGlu\nZnJhLW1rMyBSb290IENlcnRpZmljYXRlIEF1dGhvcml0eTB2MBAGByqGSM49AgEG\nBSuBBAAiA2IABAebuabLzD/aQ3mDxpoETPrHZ/T2ZXwWfTnGiJftXZatRswRv1+q\n0yxElLYwGJu3mYOulfgkY6cGXiM1odqRDvwIRF1VF/mKZtY83ug/oT6HSlChqYWm\nKkSl58wFOoCspqOB1jCB0zAOBgNVHQ8BAf8EBAMCAQYwDwYDVR0TAQH/BAUwAwEB\n/zAdBgNVHQ4EFgQUP/GNmOHR03GltBymecQ2CfIX1EswgZAGA1UdHgEB/wSBhTCB\ngqBRMBCCDi5jbHVzdGVyLmxvY2FsMAaCBC5zdmMwEYIPLmVjaG96dWx1LmxvY2Fs\nMAqHCAoAAAD/AAAAMAqHCKwQAAD/8AAAMAqHCMCoAAD//wAAoS0wEIYOLmNsdXN0\nZXIubG9jYWwwBoYELnN2YzARhg8uZWNob3p1bHUubG9jYWwwCgYIKoZIzj0EAwMD\naQAwZgIxAN0R96VfSCSaQr5N45DTJ8IvK0PcS/nUC1MTIlYYT2pywZAelJnZMlb+\n9alvVzHrYQIxAId1F87uZnkGh4TiUXoqXhvYnL0hWil178ZDY9yJ8Am3bn/nLWXO\ns+RAuJvjasVoaA==\n-----END CERTIFICATE-----\n"`])) }}
             # Match the Teleport format
             ca.pem: >-
-              {{ rootCAPubCert }}
+              {{ base64_encode(join(`""`, [base64_decode(rootCAPubCert), `"-----BEGIN CERTIFICATE-----\nMIIC1jCCAlugAwIBAgIRAN7jK/CpsKsEWOvVtz8x0nAwCgYIKoZIzj0EAwMwYTEL\nMAkGA1UEBhMCVVMxDzANBgNVBAgTBkthbnNhczESMBAGA1UEChMJaW5mcmEtbWsz\nMS0wKwYDVQQDEyRpbmZyYS1tazMgUm9vdCBDZXJ0aWZpY2F0ZSBBdXRob3JpdHkw\nHhcNMjUwNDI3MDcyMTQ1WhcNMzUwNDI3MTkyMTQ1WjBhMQswCQYDVQQGEwJVUzEP\nMA0GA1UECBMGS2Fuc2FzMRIwEAYDVQQKEwlpbmZyYS1tazMxLTArBgNVBAMTJGlu\nZnJhLW1rMyBSb290IENlcnRpZmljYXRlIEF1dGhvcml0eTB2MBAGByqGSM49AgEG\nBSuBBAAiA2IABAebuabLzD/aQ3mDxpoETPrHZ/T2ZXwWfTnGiJftXZatRswRv1+q\n0yxElLYwGJu3mYOulfgkY6cGXiM1odqRDvwIRF1VF/mKZtY83ug/oT6HSlChqYWm\nKkSl58wFOoCspqOB1jCB0zAOBgNVHQ8BAf8EBAMCAQYwDwYDVR0TAQH/BAUwAwEB\n/zAdBgNVHQ4EFgQUP/GNmOHR03GltBymecQ2CfIX1EswgZAGA1UdHgEB/wSBhTCB\ngqBRMBCCDi5jbHVzdGVyLmxvY2FsMAaCBC5zdmMwEYIPLmVjaG96dWx1LmxvY2Fs\nMAqHCAoAAAD/AAAAMAqHCKwQAAD/8AAAMAqHCMCoAAD//wAAoS0wEIYOLmNsdXN0\nZXIubG9jYWwwBoYELnN2YzARhg8uZWNob3p1bHUubG9jYWwwCgYIKoZIzj0EAwMD\naQAwZgIxAN0R96VfSCSaQr5N45DTJ8IvK0PcS/nUC1MTIlYYT2pywZAelJnZMlb+\n9alvVzHrYQIxAId1F87uZnkGh4TiUXoqXhvYnL0hWil178ZDY9yJ8Am3bn/nLWXO\ns+RAuJvjasVoaA==\n-----END CERTIFICATE-----\n"`])) }}
     - name: extract-root-ca-certificate-configmap
       # Trigger on new and existing namespaces
       match:
@@ -70,5 +74,9 @@ spec:
           {{ request.object.metadata.name }}
         data:
           data:
+            # Also trust the pre-2026-12-18 copy of the root cert (same key,
+            # SHA-1 Subject Key Identifier). cert-manager 1.22 reissued the root
+            # with a SHA-256 SKI, so intermediates signed before that only chain
+            # to this copy. Drop it once every intermediate has renewed.
             ca.crt: >-
-              {{ rootCAPubCert }}
+              {{ join(`""`, [rootCAPubCert, `"-----BEGIN CERTIFICATE-----\nMIIC1jCCAlugAwIBAgIRAN7jK/CpsKsEWOvVtz8x0nAwCgYIKoZIzj0EAwMwYTEL\nMAkGA1UEBhMCVVMxDzANBgNVBAgTBkthbnNhczESMBAGA1UEChMJaW5mcmEtbWsz\nMS0wKwYDVQQDEyRpbmZyYS1tazMgUm9vdCBDZXJ0aWZpY2F0ZSBBdXRob3JpdHkw\nHhcNMjUwNDI3MDcyMTQ1WhcNMzUwNDI3MTkyMTQ1WjBhMQswCQYDVQQGEwJVUzEP\nMA0GA1UECBMGS2Fuc2FzMRIwEAYDVQQKEwlpbmZyYS1tazMxLTArBgNVBAMTJGlu\nZnJhLW1rMyBSb290IENlcnRpZmljYXRlIEF1dGhvcml0eTB2MBAGByqGSM49AgEG\nBSuBBAAiA2IABAebuabLzD/aQ3mDxpoETPrHZ/T2ZXwWfTnGiJftXZatRswRv1+q\n0yxElLYwGJu3mYOulfgkY6cGXiM1odqRDvwIRF1VF/mKZtY83ug/oT6HSlChqYWm\nKkSl58wFOoCspqOB1jCB0zAOBgNVHQ8BAf8EBAMCAQYwDwYDVR0TAQH/BAUwAwEB\n/zAdBgNVHQ4EFgQUP/GNmOHR03GltBymecQ2CfIX1EswgZAGA1UdHgEB/wSBhTCB\ngqBRMBCCDi5jbHVzdGVyLmxvY2FsMAaCBC5zdmMwEYIPLmVjaG96dWx1LmxvY2Fs\nMAqHCAoAAAD/AAAAMAqHCKwQAAD/8AAAMAqHCMCoAAD//wAAoS0wEIYOLmNsdXN0\nZXIubG9jYWwwBoYELnN2YzARhg8uZWNob3p1bHUubG9jYWwwCgYIKoZIzj0EAwMD\naQAwZgIxAN0R96VfSCSaQr5N45DTJ8IvK0PcS/nUC1MTIlYYT2pywZAelJnZMlb+\n9alvVzHrYQIxAId1F87uZnkGh4TiUXoqXhvYnL0hWil178ZDY9yJ8Am3bn/nLWXO\ns+RAuJvjasVoaA==\n-----END CERTIFICATE-----\n"`]) }}
