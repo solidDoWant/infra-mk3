@@ -77,6 +77,10 @@ survive restarts and base-image upgrades.
 ## Good to know
 
 - **CPU-only** — no GPU. Use the standard container template if you need a GPU.
+- **Antigravity** — members of the Coder `cloud-llm-users` group get the
+  Antigravity CLI (`agy`), already signed in to a shared Google account; there
+  is no need to run `agy login`. Don't run `agy logout`: it may sign out every
+  workspace.
 - **Node maintenance won't interrupt you** — the VM live-migrates to another node
   rather than being killed.
 - The base image is managed declaratively by the template maintainer in

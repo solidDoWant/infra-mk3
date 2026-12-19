@@ -18,6 +18,15 @@ locals {
   coder_login = tobool(data.coder_parameter.coder_login.value)
 }
 
+locals {
+  # Members of this Coder group (synced from the Authentik group "Coder cloud
+  # LLM users") get the cloud AI coding tools, signed in with shared
+  # subscription credentials: Claude Code (claude.tf) and Antigravity
+  # (antigravity.tf).
+  cloud_llm_group       = "cloud-llm-users"
+  allow_cloud_llm_tools = contains(data.coder_workspace_owner.me.groups, local.cloud_llm_group)
+}
+
 # Resources
 resource "coder_agent" "main" {
   os   = "linux"
