@@ -221,12 +221,13 @@ class PlusSwitch:
     def get(self, path):
         return self._open(path)
 
-    def post(self, path, data):
+    def post(self, path, data, ok_messages=()):
         """Post a form with the session's hash token; fail on the switch's
-        error message."""
+        message, unless it's one of `ok_messages` (the switch also uses the
+        err_msg field for success, e.g. "Password changed.")."""
         page = self._open(path, list(data) + [("hash", self.hash)])
         err = re.search(r"""id=['"]err_msg['"] value=['"]([^'"]+)['"]""", page)
-        if err:
+        if err and err.group(1) not in ok_messages:
             raise SwitchError(f"{path}: {err.group(1)}")
         return page
 
@@ -330,6 +331,7 @@ class PlusSwitch:
         self.post(
             "user.cgi",
             [("oldPassword", old), ("newPassword", new), ("reNewPassword", new)],
+            ok_messages=("Password changed.",),
         )
 
 

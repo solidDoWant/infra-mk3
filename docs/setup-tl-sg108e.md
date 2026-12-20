@@ -57,11 +57,14 @@ ansible-playbook remote/switches/tl-sg108e/setup.yaml --limit 10.1.0.130 \
 
 | Port | Untagged VLAN | Tagged VLANs | PVID | Connected to         |
 | ---- | ------------- | ------------ | ---- | -------------------- |
-| 1-6  | User devices  |              | 400  | user devices         |
-| 7    | Management    | User devices | 1    | switch-05 port 8     |
+| 1    | Management    | User devices | 1    | switch-05 port 8     |
+| 2-6  | User devices  |              | 400  | user devices         |
+| 7    | User devices  |              | 400  | **faulty, don't use** |
 | 8    | Management    | User devices | 1    | switch-02 1/1/21     |
 
-switch-03's management interface is reachable through ports 7 and 8. switch-05 manages through port 7.
+switch-03's management interface is reachable through ports 1 and 8. switch-05 manages through port 1.
+
+Port 7 is faulty: its link comes up at 1 Gbps and the cable test passes, but it receives almost nothing (about 90 frames, ~10% of them errors, over hours with a switch and two PCs behind it). The same cable and Netgear worked right away on ports 1 and 2.
 
 ### switch-04
 
