@@ -170,7 +170,12 @@ devices:
             - 1/24
         pvlan:
           type: primary
-          trunks: *switch_02_trunk
+          # The uplink is promiscuous ("pvlan mapping"), not a PVLAN trunk.
+          # A trunk would carry the isolated VLANs to switch-01 under their own
+          # IDs, but nothing upstream has them (see "trunked: false"), so
+          # isolated ports could reach nothing. Mapped, their traffic leaves
+          # on the primary VLAN and reaches the router.
+          promiscuous: *switch_02_trunk
           secondary_pvlans:
             - "510"
       "510":
@@ -190,7 +195,7 @@ devices:
             - 1/24
         pvlan:
           type: primary
-          trunks: *switch_02_trunk
+          promiscuous: *switch_02_trunk
           secondary_pvlans:
             - "610"
       "610":

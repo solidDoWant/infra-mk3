@@ -467,37 +467,70 @@
               enabled: true
           loop: "{{ network.vlans | dict2items }}"
           when: vlan_off
-        - name: Add PVLAN trunks
+        # A primary VLAN reaches its secondaries through two kinds of port:
+        # - promiscuous ("pvlan mapping"): secondary traffic leaves here on the
+        #   primary VLAN, so a plain upstream VLAN and the router see it.
+        # - PVLAN trunk ("pvlan pvlan-trunk"): an inter-switch link that keeps
+        #   the secondary VLAN IDs, for a neighbour that also runs the PVLAN.
+        # One port can't be both, so stale lines are removed before new ones
+        # are added.
+        - name: Set PVLAN promiscuous ports and trunks
           vars:
             setup_cmds:
               - configure terminal
               - vlan {{ item.key }}
             teardown_cmds:
               - end
-            interfaces: >-
+            trunks: "{{ item.value.pvlan.trunks | default({}) }}"
+            promiscuous: "{{ item.value.pvlan.promiscuous | default({}) }}"
+            trunk_interfaces: >-
               {{
-                item.value.pvlan.trunks.ethernet |
+                trunks.ethernet |
                 default([]) |
                 map('regex_replace', '^(.*)$', 'ethernet 1/\1')
                 +
-                item.value.pvlan.trunks.channel_groups |
+                trunks.channel_groups |
                 default([]) |
                 map('regex_replace', '^(.*)$', 'lag \1')
               }}
-            trunk_cmds: >-
+            promiscuous_interfaces: >-
+              {{
+                promiscuous.ethernet |
+                default([]) |
+                map('regex_replace', '^(.*)$', 'ethernet 1/\1')
+                +
+                promiscuous.channel_groups |
+                default([]) |
+                map('regex_replace', '^(.*)$', 'lag \1')
+              }}
+            wanted_lines: >-
               {{
                 item.value.pvlan.secondary_pvlans |
-                product(interfaces) |
+                product(trunk_interfaces) |
                 map('join', ' ') |
                 map('regex_replace', '^(.*)$', 'pvlan pvlan-trunk \1')
+                +
+                item.value.pvlan.secondary_pvlans |
+                product(promiscuous_interfaces) |
+                map('join', ' ') |
+                map('regex_replace', '^(.*)$', 'pvlan mapping \1')
               }}
             vlan_block: "{{ icx_blocks | icx_block('vlan ' ~ item.key ~ '( |$)') | default([], true) }}"
+            current_lines: "{{ vlan_block | select('match', 'pvlan (pvlan-trunk|mapping) ') | list }}"
+            remove_cmds: >-
+              {{
+                current_lines |
+                reject('in', wanted_lines) |
+                map('regex_replace', '^(.*)$', 'no \1') |
+                list
+              }}
+            add_cmds: "{{ wanted_lines | reject('in', current_lines) | list }}"
           commscope.icx.icx_command:
-            commands: "{{ setup_cmds + trunk_cmds + teardown_cmds }}"
+            commands: "{{ setup_cmds + remove_cmds + add_cmds + teardown_cmds }}"
           loop: "{{ network.vlans | dict2items }}"
           when:
             - item.value.pvlan is defined and item.value.pvlan.type == "primary"
-            - trunk_cmds | reject("in", vlan_block) | list | length > 0
+            - (remove_cmds + add_cmds) | length > 0
           changed_when: true
         - name: Check if management interfaces have already been configured
           vars:
