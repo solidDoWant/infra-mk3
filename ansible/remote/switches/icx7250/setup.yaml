@@ -416,6 +416,47 @@
             - item.value.pvlan is defined
             - ("pvlan type " ~ item.value.pvlan.type) not in vlan_block
           changed_when: true
+        # FastIron refuses to make a port an untagged member of a VLAN while
+        # it's still untagged in another one, and "Add interfaces" handles the
+        # VLANs in order. So first take every port out of the VLANs it's
+        # leaving (e.g. 510 -> 100), then add the new memberships.
+        - name: Remove interfaces leaving VLANs
+          vars:
+            wanted: >-
+              {{
+                {
+                  "untagged": (
+                    item.value.untagged_interfaces.ethernet | default([]) |
+                    map('regex_replace', '^(.*)$', 'ethernet 1/\1') | list
+                  ) + (
+                    item.value.untagged_interfaces.channel_groups | default([]) |
+                    map('regex_replace', '^(.*)$', 'lag \1') | list
+                  ),
+                  "tagged": (
+                    item.value.tagged_interfaces.ethernet | default([]) |
+                    map('regex_replace', '^(.*)$', 'ethernet 1/\1') | list
+                  ) + (
+                    item.value.tagged_interfaces.channel_groups | default([]) |
+                    map('regex_replace', '^(.*)$', 'lag \1') | list
+                  ),
+                }
+              }}
+            vlan_block: "{{ icx_blocks | icx_block('vlan ' ~ item.key ~ '( |$)') | default([], true) }}"
+            leaving_untagged: >-
+              {{ vlan_block | icx_vlan_members("untagged") | difference(wanted.untagged) }}
+            leaving_tagged: >-
+              {{ vlan_block | icx_vlan_members("tagged") | difference(wanted.tagged) }}
+          commscope.icx.icx_command:
+            commands: >-
+              {{
+                ["configure terminal", "vlan " ~ item.key] +
+                leaving_untagged | map('regex_replace', '^(.*)$', 'no untagged \1') | list +
+                leaving_tagged | map('regex_replace', '^(.*)$', 'no tagged \1') | list +
+                ["end"]
+              }}
+          loop: "{{ network.vlans | dict2items }}"
+          when: leaving_untagged | length > 0 or leaving_tagged | length > 0
+          changed_when: true
         - name: Add interfaces
           vars:
             untagged_interfaces: >-
