@@ -472,12 +472,20 @@ def _run(switch, params, check_mode):
     if ip_off:
         changes.append("IP address")
     if (name_off or ip_off) and not check_mode:
-        switch.set_info(
-            info,
-            name if name is not None else info.get("switch_name", ""),
-            interface if ip_off else None,
-            params.get("gateway"),
-        )
+        try:
+            switch.set_info(
+                info,
+                name if name is not None else info.get("switch_name", ""),
+                interface if ip_off else None,
+                params.get("gateway"),
+            )
+        except OSError:
+            # A new address takes effect mid-request: the switch never
+            # answers on the old one. Re-run against the new one to check.
+            if not ip_off:
+                raise
+        if ip_off:
+            switch.cookies.clear()  # nothing to log out of at the old address
 
     after = {
         "hostname": name if name is not None else before["hostname"],
