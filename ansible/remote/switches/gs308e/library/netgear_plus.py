@@ -445,7 +445,7 @@ def _run(switch, params, check_mode):
 
     # Password.
     if logged_in_with != params["password"]:
-        changes.append("login password")
+        changes.append("credentials")
         if not check_mode:
             switch.set_password(logged_in_with, params["password"])
             switch.logout()
