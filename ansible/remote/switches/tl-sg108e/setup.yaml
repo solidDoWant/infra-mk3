@@ -1,0 +1,82 @@
+---
+# switch-03 (TL-SG108E) and switch-04 (TL-SG108PE): TP-Link Easy Smart
+# switches. They have no CLI or SNMP, so library/tplink_easy_smart.py drives
+# their web UI over HTTP from the controller. It reads the switch's state and
+# only sends what differs, so a run against a matching switch changes nothing.
+# See docs/setup-tl-sg108e.md.
+#
+# Dry run (reads only):
+#   ansible-playbook remote/switches/tl-sg108e/setup.yaml --check --diff
+# Before the switch has its management address (first run), point at the
+# address it has now and give the password it has now:
+#   ansible-playbook remote/switches/tl-sg108e/setup.yaml --limit 10.1.0.130 \
+#     -e ansible_host=<current address> -e ansible_password=<current password>
+- name: Load network information
+  hosts: tl_sg108e
+  gather_facts: false
+
+  tasks:
+    - name: Load network.yaml
+      ansible.builtin.include_vars:
+        file: ../../../../docs/network.yaml
+    - name: Set "network" fact
+      vars:
+        device_specific_facts: >-
+          {{
+            devices[hostname | default("")] |
+            default({})
+          }}
+      ansible.builtin.set_fact:
+        network: >-
+          {{
+            common |
+            ansible.builtin.combine(device_specific_facts, recursive=true)
+          }}
+
+- name: Configure TP-Link Easy Smart switches
+  hosts: tl_sg108e
+  gather_facts: false
+  tasks:
+    - name: Configure the switch
+      vars:
+        # network.yaml VLANs with ports on this switch. "local_vid" is the VLAN
+        # inside the switch when it differs (the management VLAN is always
+        # VLAN 1 there). Names are cut to the switch's 10 characters: the
+        # first word ("User devices" -> "User"). VLAN 1's name is left alone.
+        switch_vlans: >-
+          {%- set out = [] -%}
+          {%- for vid, vlan in network.vlans.items()
+                if vlan.untagged_interfaces is defined or vlan.tagged_interfaces is defined -%}
+          {%- set local = (vlan.local_vid | default(vid)) | int -%}
+          {%- set long_name = vlan.name | default(vlan.description | default("")) -%}
+          {%- set _ = out.append({
+                "vid": local,
+                "name": "" if local == 1 else (long_name.split() + [""])[0][:10],
+                "untagged": vlan.untagged_interfaces.ethernet | default([]),
+                "tagged": vlan.tagged_interfaces.ethernet | default([]),
+              }) -%}
+          {%- endfor -%}
+          {{ out }}
+        management: >-
+          {{
+            network.vlans.values() |
+            selectattr("management_interface", "defined") |
+            map(attribute="management_interface") |
+            first
+          }}
+      tplink_easy_smart:
+        host: "{{ ansible_host | default(inventory_hostname) }}"
+        username: admin
+        password: "{{ tl_sg108e_credentials.admin.password }}"
+        login_passwords:
+          - "{{ ansible_password }}"
+        hostname: "{{ hostname }}"
+        vlans: "{{ switch_vlans }}"
+        ip_address: "{{ management.ip_address }}"
+        gateway: "{{ management.gateway }}"
+      register: tplink_result
+
+    - name: Show what changed
+      ansible.builtin.debug:
+        var: tplink_result.changes
+      when: tplink_result.changes | default([]) | length > 0

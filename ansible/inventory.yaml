@@ -23,6 +23,27 @@ switches:
         ansible_network_os: community.network.icx
         ansible_connection: ansible.netcommon.network_cli
         ansible_become_method: enable
+    # Web-managed only; the playbooks run on the controller and talk HTTP.
+    tl_sg108e: # TP-Link Easy Smart: TL-SG108E and TL-SG108PE
+      hosts:
+        10.1.0.130:
+          hostname: switch-03
+        10.1.0.131:
+          hostname: switch-04
+      vars:
+        ansible_connection: local
+        ansible_python_interpreter: "{{ ansible_playbook_python }}"
+        # Factory default. Only tried until the playbook sets the real password.
+        ansible_password: admin
+    gs308e: # Netgear Plus
+      hosts:
+        10.1.0.132:
+          hostname: switch-05
+      vars:
+        ansible_connection: local
+        ansible_python_interpreter: "{{ ansible_playbook_python }}"
+        # Factory default. Only tried until the playbook sets the real password.
+        ansible_password: password
 servers:
   children:
     r730xd:

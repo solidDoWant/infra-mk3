@@ -91,7 +91,9 @@ devices:
       "1/19":
       "1/20":
       "1/21":
+        description: switch-03 port 8
       "1/22":
+        description: switch-04 port 8
       "1/23":
         description: ap-01
       "1/24":
@@ -135,6 +137,10 @@ devices:
             - 1/10
             - 1/11
             - 1/12
+            # switch-03 and switch-04 can't tag their management VLAN, so it's
+            # untagged on their uplinks. See docs/setup-tl-sg108e.md.
+            - 1/21
+            - 1/22
             - 1/23
             - 1/24
         management_interface:
@@ -160,6 +166,7 @@ devices:
         tagged_interfaces:
           <<: *switch_02_trunk
           ethernet:
+            - 1/21
             - 1/23
             - 1/24
       "500":
@@ -170,15 +177,17 @@ devices:
             - 1/24
         pvlan:
           type: primary
-          trunks: *switch_02_trunk
+          # The uplink is promiscuous ("pvlan mapping"), not a PVLAN trunk.
+          # A trunk would carry the isolated VLANs to switch-01 under their own
+          # IDs, but nothing upstream has them (see "trunked: false"), so
+          # isolated ports could reach nothing. Mapped, their traffic leaves
+          # on the primary VLAN and reaches the router.
+          promiscuous: *switch_02_trunk
           secondary_pvlans:
             - "510"
       "510":
         description: Guest devices isolated
-        untagged_interfaces:
-          ethernet:
-            - 1/21
-            - 1/22
+        # No ports for now. Kept so isolated guest ports can be added later.
         pvlan:
           type: isolated
         trunked: false
@@ -190,18 +199,106 @@ devices:
             - 1/24
         pvlan:
           type: primary
-          trunks: *switch_02_trunk
+          promiscuous: *switch_02_trunk
           secondary_pvlans:
             - "610"
       "610":
         description: IoT devices isolated
         tagged_interfaces:
           ethernet:
-            - 1/21
             - 1/22
         trunked: false
         pvlan:
           type: isolated
+  # switch-03 to switch-05 are web-managed only (no CLI or SNMP). They manage
+  # themselves only on their internal VLAN 1, so the management VLAN is
+  # "local_vid: 1" inside them and untagged on the wire. See
+  # docs/setup-tl-sg108e.md and docs/setup-gs308e.md.
+  switch-03:
+    physical:
+      "7":
+        description: switch-05 port 8
+      "8":
+        description: switch-02 1/1/21
+    vlans:
+      "100":
+        local_vid: 1
+        untagged_interfaces:
+          ethernet:
+            - 7
+            - 8
+        management_interface:
+          ip_address: 10.1.0.130/16
+          gateway: 10.1.0.254
+      "400":
+        untagged_interfaces:
+          ethernet:
+            - 1
+            - 2
+            - 3
+            - 4
+            - 5
+            - 6
+        tagged_interfaces:
+          ethernet:
+            - 7
+            - 8
+  switch-04:
+    physical:
+      "8":
+        description: switch-02 1/1/22
+    vlans:
+      "100":
+        local_vid: 1
+        untagged_interfaces:
+          ethernet:
+            - 8
+        management_interface:
+          ip_address: 10.1.0.131/16
+          gateway: 10.1.0.254
+      # Isolated upstream only: switch-02 1/1/22 is an isolated port, so these
+      # devices reach just the router. The switch has no port isolation, so
+      # devices on its own ports 1-7 can still reach each other.
+      "610":
+        description: IoT devices isolated
+        untagged_interfaces:
+          ethernet:
+            - 1
+            - 2
+            - 3
+            - 4
+            - 5
+            - 6
+            - 7
+        tagged_interfaces:
+          ethernet:
+            - 8
+  switch-05:
+    physical:
+      "8":
+        description: switch-03 port 7
+    vlans:
+      "100":
+        local_vid: 1
+        untagged_interfaces:
+          ethernet:
+            - 8
+        management_interface:
+          ip_address: 10.1.0.132/16
+          gateway: 10.1.0.254
+      "400":
+        untagged_interfaces:
+          ethernet:
+            - 1
+            - 2
+            - 3
+            - 4
+            - 5
+            - 6
+            - 7
+        tagged_interfaces:
+          ethernet:
+            - 8
   router-01:
     physical:
       wan: &opnsense_wan
@@ -362,6 +459,12 @@ ip-space:
                 hostname: switch-01
               10.1.0.129/32:
                 hostname: switch-02
+              10.1.0.130/32:
+                hostname: switch-03
+              10.1.0.131/32:
+                hostname: switch-04
+              10.1.0.132/32:
+                hostname: switch-05
             10.1.0.160/27:
               description: Wireless
               10.1.0.160/32:
