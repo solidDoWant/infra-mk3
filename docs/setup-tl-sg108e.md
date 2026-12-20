@@ -13,7 +13,7 @@ These limits shaped the port layout below:
 
 * **Web UI only, over plain HTTP.** There's no CLI, SSH, SNMP or HTTPS. The playbook drives the web UI instead (see [the module](../ansible/remote/switches/tl-sg108e/library/tplink_easy_smart.py)). Passwords and session cookies cross the management VLAN unencrypted.
 * **The management interface is fixed to the switch's internal VLAN 1.** The IP settings page shows `vlan: 1`, but there's no field to change it. Untagged traffic on the management VLAN gets into internal VLAN 1 through the uplink, so the management VLAN (100) is **untagged** on the uplink, and `local_vid: 1` in [network.yaml](network.yaml) records the mapping. TP-Link community reports say the management interface may answer on any VLAN. That's unverified, so treat it as reachable from every port.
-* **No PVLAN or port isolation.** switch-04's ports 1-7 are isolated upstream (switch-02 1/1/22 is an isolated PVLAN port), but devices on switch-04 can still reach each other. The switch's "MTU VLAN" mode isolates ports, but it can't run alongside 802.1Q. Asymmetric VLANs could isolate the ports too, but they need the IoT VLAN untagged on the uplink, where the management VLAN already is.
+* **No PVLAN or port isolation, so switch-04's IoT devices aren't isolated.** They're in the plain IoT VLAN (600) and can reach each other and the rest of that VLAN. Isolating them upstream doesn't work: switch-04 needs management untagged on its single uplink, and switch-02 refuses to put an isolated PVLAN port (610) in a normal VLAN untagged (`Error: Port 1/1/22 PVLAN type mismatch`). The switch's own "MTU VLAN" mode isolates ports, but it can't run alongside 802.1Q. Asymmetric VLANs need the IoT VLAN untagged on the uplink, where management already is. A second uplink for management would make both possible; it was decided against.
 * **VLAN names** are at most 10 characters of `A-Za-z0-9_-`. The playbook uses the first word of the network.yaml name ("User devices" → "User").
 * **Passwords** are 6-16 characters of `A-Za-z0-9_`.
 * **Login check:** a wrong password still gets a session cookie, and while an earlier session from the same address is open, that cookie can read every page. Only the `logonInfo` value in the login response (0 = success, 1 = wrong password) is reliable.
@@ -67,8 +67,8 @@ switch-03's management interface is reachable through ports 7 and 8. switch-05 m
 
 | Port | Untagged VLAN        | Tagged VLANs         | PVID | Connected to       |
 | ---- | -------------------- | -------------------- | ---- | ------------------ |
-| 1-7  | IoT devices isolated |                      | 610  | IoT devices (PoE)  |
-| 8    | Management           | IoT devices isolated | 1    | switch-02 1/1/22   |
+| 1-7  | IoT devices          |                      | 600  | IoT devices (PoE)  |
+| 8    | Management           | IoT devices          | 1    | switch-02 1/1/22   |
 
 # Relevant links
 

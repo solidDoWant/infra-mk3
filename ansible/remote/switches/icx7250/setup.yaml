@@ -420,6 +420,10 @@
         # it's still untagged in another one, and "Add interfaces" handles the
         # VLANs in order. So first take every port out of the VLANs it's
         # leaving (e.g. 510 -> 100), then add the new memberships.
+        # For an untagged port in an isolated PVLAN, "no untagged" prints "Port
+        # ... is in PVLAN 510, cannot be moved to default VLAN as untagged",
+        # but the port does leave the VLAN (it lands in VLAN 1 untagged). The
+        # next task then moves it on.
         - name: Remove interfaces leaving VLANs
           vars:
             wanted: >-
@@ -513,10 +517,12 @@
         #   primary VLAN, so a plain upstream VLAN and the router see it.
         # - PVLAN trunk ("pvlan pvlan-trunk"): an inter-switch link that keeps
         #   the secondary VLAN IDs, for a neighbour that also runs the PVLAN.
-        # One port can't be both, so stale lines are removed before new ones
-        # are added.
-        - name: Set PVLAN promiscuous ports and trunks
-          vars:
+        # One port can't be both, even across primary VLANs: while lag 100 is a
+        # trunk for VLAN 600, "pvlan mapping 510 lag 100" in VLAN 500 fails
+        # ("already a ISL, can't be Promiscuous Port"). So stale lines come out
+        # of every primary VLAN first, and new ones go in after.
+        - name: Remove stale PVLAN promiscuous ports and trunks
+          vars: &pvlan_port_vars
             setup_cmds:
               - configure terminal
               - vlan {{ item.key }}
@@ -567,11 +573,20 @@
               }}
             add_cmds: "{{ wanted_lines | reject('in', current_lines) | list }}"
           commscope.icx.icx_command:
-            commands: "{{ setup_cmds + remove_cmds + add_cmds + teardown_cmds }}"
+            commands: "{{ setup_cmds + remove_cmds + teardown_cmds }}"
           loop: "{{ network.vlans | dict2items }}"
           when:
             - item.value.pvlan is defined and item.value.pvlan.type == "primary"
-            - (remove_cmds + add_cmds) | length > 0
+            - remove_cmds | length > 0
+          changed_when: true
+        - name: Add PVLAN promiscuous ports and trunks
+          vars: *pvlan_port_vars
+          commscope.icx.icx_command:
+            commands: "{{ setup_cmds + add_cmds + teardown_cmds }}"
+          loop: "{{ network.vlans | dict2items }}"
+          when:
+            - item.value.pvlan is defined and item.value.pvlan.type == "primary"
+            - add_cmds | length > 0
           changed_when: true
         - name: Check if management interfaces have already been configured
           vars:

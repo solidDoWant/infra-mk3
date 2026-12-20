@@ -116,7 +116,7 @@ Ports are connected as follows:
 | 1/1/19 | User devices  |                                          |            |                    |           |            |
 | 1/1/20 | User devices  |                                          |            |                    |           |            |
 | 1/1/21 | Management    | User devices                             |            | switch-03          | 8         | Cat6       |
-| 1/1/22 | Management    | IoT devices (isolated)                   |            | switch-04          | 8         | Cat6       |
+| 1/1/22 | Management    | IoT devices                              |            | switch-04          | 8         | Cat6       |
 | 1/1/23 | Management    | User devices, Guest devices, IoT devices | ap-01      |                    |           | Cat6       |
 | 1/1/24 | Management    | User devices, Guest devices, IoT devices | ap-02      |                    |           | Cat6       |
 | 1/2/1  |               | all                                      | 5          | switch-01          | 1/33/1    | DAC SFP+   |

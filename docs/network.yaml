@@ -195,6 +195,10 @@ devices:
         tagged_interfaces:
           <<: *switch_02_trunk
           ethernet:
+            # switch-04 manages untagged on the same link, and FastIron won't
+            # put an isolated PVLAN port in a normal VLAN untagged ("PVLAN type
+            # mismatch"). So it joins the primary VLAN, like the APs.
+            - 1/22
             - 1/23
             - 1/24
         pvlan:
@@ -204,9 +208,7 @@ devices:
             - "610"
       "610":
         description: IoT devices isolated
-        tagged_interfaces:
-          ethernet:
-            - 1/22
+        # No ports for now. Kept so isolated IoT ports can be added later.
         trunked: false
         pvlan:
           type: isolated
@@ -256,11 +258,10 @@ devices:
         management_interface:
           ip_address: 10.1.0.131/16
           gateway: 10.1.0.254
-      # Isolated upstream only: switch-02 1/1/22 is an isolated port, so these
-      # devices reach just the router. The switch has no port isolation, so
-      # devices on its own ports 1-7 can still reach each other.
-      "610":
-        description: IoT devices isolated
+      # Plain (not isolated) IoT VLAN: see switch-02 VLAN 600. The switch has
+      # no port isolation either, so these devices reach each other and the
+      # rest of the IoT VLAN.
+      "600":
         untagged_interfaces:
           ethernet:
             - 1
