@@ -20,6 +20,7 @@ because the new IP address ends the session:
   7. IP address (last: the switch moves to it right away)
 """
 
+import http.client
 import http.cookiejar
 import ipaddress
 import re
@@ -257,6 +258,11 @@ class EasySmartSwitch:
         with self.opener.open(url, timeout=self.timeout) as response:
             return response.read().decode("latin1")
 
+    def post(self, path, params):
+        data = urllib.parse.urlencode(params).encode()
+        with self.opener.open(self.base + path, data, timeout=self.timeout) as response:
+            return response.read().decode("latin1")
+
     def login(self, password):
         self.cookies.clear()
         data = urllib.parse.urlencode(
@@ -295,15 +301,21 @@ class EasySmartSwitch:
         self.get("vlanPvidSet.cgi", {"pbm": ports_to_mask(ports), "pvid": vid})
 
     def set_password(self, old, new):
-        self.get(
-            "usr_account_set.cgi",
-            {
-                "txt_username": self.username,
-                "txt_oldpwd": old,
-                "txt_userpwd": new,
-                "txt_confirmpwd": new,
-            },
-        )
+        """The account form is the only one the UI posts (method=post); the
+        switch drops a GET to it. It may also drop the connection once the
+        password changed, so the caller checks by logging in again."""
+        try:
+            self.post(
+                "usr_account_set.cgi",
+                {
+                    "txt_username": self.username,
+                    "txt_oldpwd": old,
+                    "txt_userpwd": new,
+                    "txt_confirmpwd": new,
+                },
+            )
+        except (http.client.HTTPException, ConnectionError):
+            pass
 
     def set_ip(self, interface, gateway):
         if interface == "dhcp":
@@ -439,7 +451,7 @@ def run(params, check_mode):
 
     # 6. Password.
     if logged_in_with != params["password"]:
-        changes.append("login password")
+        changes.append("credentials")
         if not check_mode:
             switch.set_password(logged_in_with, params["password"])
             if not switch.login(params["password"]):
