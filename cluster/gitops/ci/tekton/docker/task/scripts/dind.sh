@@ -379,10 +379,18 @@ sysctl -w fs.inotify.max_user_instances=8192 >/dev/null
 # even create its tmp dir ("no space left on device") and the build fails before
 # it starts (insurgency-mapgen, 2026-12-08). Start with an empty cache instead:
 # slower, but the build runs, and its disk becomes a healthy golden.
+# Make a new filesystem; don't delete the files. Deleting a ~27 GB overlay2
+# tree on the RBD volume took 120-200 s, and the Task's step gives up on
+# dockerd after 180 s (insurgency-mapgen, 2026-12-21: every run started with a
+# golden 90% full; 4 heads on 3 PRs failed, the sidecar's exit 137 being the
+# Task's teardown after the step gave up). mkfs with lazy inode tables is
+# metadata only, a few seconds.
 used=$(df -P /var/lib/docker | awk 'NR == 2 { print $5 + 0 }')
 if [ "${used:-0}" -ge 90 ]; then
-  echo "docker disk is ${used}% full at start; clearing the cloned cache"
-  find /var/lib/docker -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+  echo "docker disk is ${used}% full at start; making a new filesystem (clearing the cloned cache)"
+  umount /var/lib/docker
+  mkfs.ext4 -q -F -E lazy_itable_init=1,lazy_journal_init=1 "$DISK"
+  mount -t ext4 "$DISK" /var/lib/docker
 fi
 
 # Started through the image's own dind wrapper, which sets up cgroup v2
