@@ -23,6 +23,10 @@
 # pull_request and push write the stages result to $DOCKER_TASK_OUTPUT for the
 # report task, and exit 0 once it exists: the report fails the run when a
 # stage failed (a finally task can't read a failed task's results).
+#
+# A push step that fails exits 3 when it can't say that ci-cleanup passed: the
+# cache promoter then leaves this run's Docker cache alone. It reads the stages
+# result otherwise, which a failed step doesn't keep.
 set -eu
 event="${1:?usage: tekton-step.sh pull_request|push|release}"
 : "${CI_TOOLS_IMAGE:?}" "${REPO_URL:?}" "${REVISION:?}" "${CI_REPO:?}"
@@ -105,6 +109,7 @@ if [ ! -s "$result" ]; then
 		echo "==================== $(basename "$log" .log): log left by ci-stages ===================="
 		cat "$log"
 	done
+	[ "$event" != push ] || exit 3
 	exit "$((status == 0 ? 1 : status))"
 fi
 if [ -n "${DOCKER_TASK_OUTPUT:-}" ]; then cp "$result" "$DOCKER_TASK_OUTPUT"; fi
@@ -115,6 +120,9 @@ if [ -n "${DOCKER_TASK_OUTPUT:-}" ]; then cp "$result" "$DOCKER_TASK_OUTPUT"; fi
 size=$(sed 's/["\\]/&&/g' "$result" | wc -c)
 if [ "$size" -gt 1800 ]; then
 	echo "tekton-step: stages failed and their result ($size bytes) is too big to report" >&2
+	if [ "$event" = push ] && ! grep -q '{"name":"cleanup","result":"passed"' "$result"; then
+		exit 3
+	fi
 	exit "$status"
 fi
 echo "tekton-step: stages failed; the report task fails the run"

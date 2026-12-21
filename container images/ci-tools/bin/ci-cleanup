@@ -1,9 +1,14 @@
 #!/bin/sh
 # Cleans dockerd's storage at the end of a master push run (ci-stages push), before
-# the cache promoter may snapshot it, and fails when it is still nearly full.
+# the cache promoter may snapshot it, and fails when it is still nearly full:
+# the promoter never promotes a run whose cleanup failed. A nearly full golden
+# cache would be emptied by every build that clones it (the docker Task's
+# dind.sh), compile caches and all.
 # The builder's garbage collection limits only the build cache: old CI images
-# and old versions of the preloaded e2e images would otherwise fill the volume until master runs
-# fail and no new snapshot is promoted.
+# and old versions of the preloaded e2e images would otherwise fill the volume.
+# A volume still nearly full after the usual cleanup loses what is large and
+# cheap to fetch or build again, unused images and then the whole build cache,
+# and keeps the cache volumes (compile and package caches).
 #
 # The caller lists the preloaded images to keep (ci.yaml cleanup.keep-images,
 # run in the project's CI image) and passes the file; an empty file removes no
@@ -14,7 +19,7 @@ set -eu
 current="${1:?usage: ci-cleanup <current CI image tag> <keep file> <project>}"
 keep="${2:?usage: ci-cleanup <current CI image tag> <keep file> <project>}"
 project="${3:?usage: ci-cleanup <current CI image tag> <keep file> <project>}"
-lib=/ci-tools/lib
+lib="${CI_TOOLS_LIB:-/ci-tools/lib}"
 # The build cache budget: the CI image's layers (~3.5 GB) and the e2e image
 # builds, with room for one flake change.
 build_cache_budget="${CI_BUILD_CACHE_BUDGET:-8GB}"
@@ -59,8 +64,37 @@ echo "Go cache sizes after the trim:"
 go_sizes
 
 # dockerd's storage is its own filesystem, mounted only in the dind sidecar.
-used=$(docker run --rm -v /var/lib/docker:/storage:ro --entrypoint /bin/sh "$current" \
-	-c 'df -P /storage' | /bin/sh "$lib/df-percent.sh")
+disk_used() {
+	docker run --rm -v /var/lib/docker:/storage:ro --entrypoint /bin/sh "$current" \
+		-c 'df -P /storage' | /bin/sh "$lib/df-percent.sh"
+}
+# Every image but the current CI image and the ones ci.yaml preloads. Removing
+# an image a container still runs from (ci-tools itself) fails, which is fine.
+remove_unused_images() {
+	kept=$(docker image inspect --format '{{.Id}}' "$current")
+	while read -r ref; do
+		[ -n "$ref" ] || continue
+		id=$(docker image inspect --format '{{.Id}}' "$ref" 2>/dev/null ||
+			docker image inspect --format '{{.Id}}' "${ref%@*}" 2>/dev/null) || continue
+		kept="$kept
+$id"
+	done <"$keep"
+	for id in $(docker image ls --quiet --no-trunc | sort -u); do
+		printf '%s\n' "$kept" | grep -q -x -F "$id" || docker image rm -f "$id" >/dev/null 2>&1 || true
+	done
+}
+
+used=$(disk_used)
+if [ "$used" -gt "$max_percent" ]; then
+	echo "docker storage is ${used}% full: removing unused images"
+	remove_unused_images
+	used=$(disk_used)
+fi
+if [ "$used" -gt "$max_percent" ]; then
+	echo "docker storage is ${used}% full: removing the whole build cache"
+	docker builder prune -af >/dev/null
+	used=$(disk_used)
+fi
 docker system df
 echo "docker storage: ${used}% used after cleanup"
 if [ "$used" -gt "$max_percent" ]; then

@@ -18,9 +18,19 @@
 # change that made the tests recompile pushed every master run past its stage
 # time limit, and because none passed, the next run started from the old cache
 # and recompiled again. Cancelled and timed-out runs never promote: they were
-# stopped mid-write. A run whose stages were all skipped (ci.yaml
-# `superseded-check`: a newer commit replaced it) ran nothing, so it never
-# promotes either: it could otherwise replace a newer run's golden cache.
+# stopped mid-write.
+#
+# A run of the shared CI (its `ci` task) must also have cleaned its disk:
+# ci-tools' ci-cleanup removes what builds no longer need and fails when the
+# disk stays nearly full. Failed runs promote, so without this a full disk
+# became the golden cache, every build cloning it emptied it (the docker Task's
+# dind.sh), and it stayed the golden until the next promotion, up to a day
+# later. So a run doesn't promote when its stages result has no passed
+# `cleanup` (it failed, it was skipped at the run's time limit, or every stage
+# was skipped because a newer commit replaced the run, ci.yaml
+# `superseded-check`), when its step exited 3 (tekton-step.sh: the same, where
+# the result was too big to keep), or when its sidecar ran out of memory (it
+# was stopped mid-write).
 #
 # Only those builds can promote: Pipelines-as-Code sets the event-type label
 # and branch annotation on PipelineRuns itself, overwriting anything a
@@ -88,18 +98,23 @@ promote_namespace() {
   # Newest finished push build of a golden pipeline on the default branch
   # (see the header). The branch annotation is the pushed ref
   # (refs/heads/<branch>).
-  # PipelineRuns whose ci TaskRun reported every stage as skipped.
-  local skipped
-  skipped="$(kubectl -n "$ns" get taskruns -l tekton.dev/pipelineTask=ci -o json | jq -c '
+  # PipelineRuns whose ci TaskRun shows that its disk must not be promoted
+  # (see the header).
+  local unclean
+  unclean="$(kubectl -n "$ns" get taskruns -l tekton.dev/pipelineTask=ci -o json | jq -c '
     [.items[]
-      | select(any(.status.results[]?; .name == "output"
-          and ((.value | try fromjson catch []) as $s | ($s | length) > 0 and all($s[]; .result == "skipped"))))
+      | select(
+          any(.status.results[]?; .name == "output"
+            and ((.value | try fromjson catch []) as $s
+              | ($s | length) > 0 and (any($s[]; .name == "cleanup" and .result == "passed") | not)))
+          or any(.status.steps[]?; .terminated.exitCode == 3)
+          or any(.status.conditions[]?; .reason == "SidecarOOM"))
       | .metadata.labels["tekton.dev/pipelineRun"]]')"
-  run="$(kubectl -n "$ns" get pipelineruns -l pipelinesascode.tekton.dev/event-type=push -o json | jq -r --arg b "$branch" --arg p "$pipelines" --argjson skipped "$skipped" '
+  run="$(kubectl -n "$ns" get pipelineruns -l pipelinesascode.tekton.dev/event-type=push -o json | jq -r --arg b "$branch" --arg p "$pipelines" --argjson unclean "$unclean" '
     [.items[]
       | select((.metadata.annotations["pipelinesascode.tekton.dev/branch"] // "" | ltrimstr("refs/heads/")) == $b)
       | select(.metadata.labels["pipelinesascode.tekton.dev/original-prname"] // "" | test($p))
-      | select(.metadata.name as $n | $skipped | index($n) | not)
+      | select(.metadata.name as $n | $unclean | index($n) | not)
       | select(any(.status.conditions[]?; .type == "Succeeded"
           and (.status == "True" or (.status == "False" and .reason == "Failed"))))]
     | sort_by(.status.completionTime) | last | .metadata.name // empty')"
