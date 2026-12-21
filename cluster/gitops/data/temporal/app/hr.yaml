@@ -14,7 +14,7 @@ spec:
         kind: HelmRepository
         namespace: flux-system
         name: temporal-charts
-      version: 1.9.0
+      version: 1.10.0
   values:
     # Temporal 1.30+: shims are no longer needed.
     shims:
@@ -45,7 +45,7 @@ spec:
         repository: mirror.gcr.io/temporalio/server
         # When bumping: if the release includes temporalio/temporal#11429 (PR #11431),
         # drop the Temporal excludeFilters in cilium/cilium/app/helm-bootstrap-values.yaml.
-        tag: 1.32.3@sha256:58396de462cc6bba5fc9590412ca1a1e7a112f2a1ae048b1db93b0ca5d8aa3a3
+        tag: 1.33.0@sha256:186e82429c2c22489a82cd1ef38f22b101d3b9e06a4e1d88b662061587182518
       # Default replicas for every server component (frontend/history/matching/worker).
       replicaCount: 2
       # Applied to every server pod (frontend/internal-frontend/history/matching/
@@ -363,7 +363,7 @@ spec:
       enabled: true
       image:
         repository: mirror.gcr.io/temporalio/admin-tools
-        tag: 1.32.3@sha256:3543f8b37ea077e2a220e56644ddb87024ad1b4311d217de57faed0b49ef40d5
+        tag: 1.33.0@sha256:6a92ffde3fd4d949204e3216b0c749bcc536b2902ec808ea665059762fcca27f
       # Same fsGroup reasoning as schema.securityContext — admintools mounts the
       # same postgres TLS secrets, and its image runs as user 1000.
       securityContext:
@@ -423,7 +423,7 @@ spec:
         periodSeconds: 1
       image:
         repository: mirror.gcr.io/temporalio/ui
-        tag: 2.60.1@sha256:f062bec6eee6cda24a485ebeb36ae89f0927370f92b4c9df84b3c15be9fc338e
+        tag: 2.61.0@sha256:182cf87609221e4629beb63e81642c04933b4527681f2ac0a669188e4cd2901a
       # TEMPORAL_ADDRESS is hardcoded by the chart (web-deployment.yaml) using the
       # release name + namespace + frontend port — including it here causes a
       # duplicate-env-key error on apply. Don't re-add it.
