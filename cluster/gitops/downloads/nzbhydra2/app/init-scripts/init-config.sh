@@ -1,7 +1,8 @@
 #!/bin/sh
-# Sets OIDC auth and the API key in nzbhydra.yml; the rest of the file stays
-# UI-managed.
+# Splits the root CA bundle into one file per cert, and sets OIDC auth and the
+# API key in nzbhydra.yml; the rest of the file stays UI-managed.
 #
+# - Hydra reads only the first cert of each file in its certificates directory.
 # - The API key comes from a Secret so the exporter can read it: Hydra stores
 #   it obfuscated in nzbhydra.yml, and accepts a plaintext value.
 # - Every user Authentik admits maps to the single `admin` user via the
@@ -11,6 +12,13 @@
 #   API, apikey download links and /api/stats stay apikey-authenticated.
 set -eu
 config=/config/nzbhydra.yml
+
+awk '
+  /-----BEGIN CERTIFICATE-----/ { file = "/certificates/root-ca-" ++count ".crt" }
+  file { print > file }
+  /-----END CERTIFICATE-----/ { close(file); file = "" }
+  END { if (!count) { print "no certs in the root CA bundle"; exit 1 } }
+' /etc/root-ca/ca.crt
 
 # First start: the image entrypoint creates the file from its defaults, and
 # the next pod start applies these settings.
