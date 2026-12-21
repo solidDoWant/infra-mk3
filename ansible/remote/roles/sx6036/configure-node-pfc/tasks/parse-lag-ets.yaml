@@ -1,0 +1,12 @@
+---
+# Adds pfc_out_lag_ets (Po<pfc_lag>'s priority map) to pfc_state_prio_maps.
+- name: Parse the priority map of Po{{ pfc_lag }}
+  vars:
+    pfc_lag_map: >-
+      {%- set map = {} -%}
+      {%- for priority, tc in pfc_out_lag_ets | regex_findall("(?m)^\s*([0-7])\s+([0-3])\s*$") -%}
+        {%- set _ = map.update({priority | int: tc | int}) -%}
+      {%- endfor -%}
+      {{ map }}
+  ansible.builtin.set_fact:
+    pfc_state_prio_maps: "{{ pfc_state_prio_maps | combine({pfc_lag: pfc_lag_map}) }}"

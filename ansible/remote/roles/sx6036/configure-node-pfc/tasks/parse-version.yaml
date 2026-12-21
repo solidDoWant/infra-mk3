@@ -1,0 +1,5 @@
+---
+- name: Check for MLNX-OS 3.6 in "show version"
+  ansible.builtin.set_fact:
+    pfc_version_ok: >-
+      {{ pfc_out_version is search("Product release:\s+3\.6\.") }}

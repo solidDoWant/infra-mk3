@@ -3,7 +3,11 @@
   ansible.builtin.import_role:
     name: ../../../roles/sx6036/run-command
   vars:
+    # Read-only: no configuration session, so nothing is written and dry runs
+    # (sx6036_print_only) still run it. `show license` needs enable mode.
+    sx6036_configure_terminal: false
     sx6036_commands:
+      - enable
       - show license | include {{ sx6036_license_key }}
     output_var: license_key_line
   changed_when: false
