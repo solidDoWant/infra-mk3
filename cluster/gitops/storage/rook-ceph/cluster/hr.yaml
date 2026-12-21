@@ -14,7 +14,11 @@ spec:
   # the change and re-restarts every daemon, and the rollback overruns for the
   # same reason -- an oscillation that cannot converge, since each direction
   # creates the `Progressing` state the other is waiting to clear.
-  timeout: 20m
+  #
+  # Ceph image updates take much longer: Rook only restarts the next OSD once
+  # the last one's PGs are clean. The busy ci-cache-ec pool can need a backfill
+  # after an OSD restart, measured at 20m+ for one of the three OSDs.
+  timeout: 90m
   chart:
     kind: OCIRepository
     spec:
