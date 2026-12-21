@@ -1,0 +1,21 @@
+---
+# Lets the insurgency-mapgen workspace run its tests on ubuntu-test-runner-01. This adds
+# to the policy that the workspace template creates, which blocks the local network.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: coder-vm-workspace-test-runner
+specs:
+  - description: insurgency-mapgen-vm to the test runner VM
+    endpointSelector:
+      matchLabels:
+        app.kubernetes.io/name: coder-workspace
+        app.kubernetes.io/part-of: coder
+        com.coder.workspace.name: insurgency-mapgen-vm
+    egress:
+      - toCIDR:
+          - 10.4.0.129/32 # ubuntu-test-runner-01
+        toPorts:
+          - ports:
+              - port: "22"
+                protocol: TCP
