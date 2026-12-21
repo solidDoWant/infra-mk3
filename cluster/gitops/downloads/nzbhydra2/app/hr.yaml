@@ -173,19 +173,31 @@ spec:
       # extract-root-ca-certificate Kyverno policy); signs the
       # openid-configuration-proxy's serving cert. Hydra ignores
       # javax.net.ssl.trustStore: it builds the default SSLContext from its
-      # bundled CAs plus every file in <data folder>/certificates. A single
-      # subPath file, as a directory mount's `..data` entries would fail
-      # that load.
+      # bundled CAs plus the first cert of every file in
+      # <data folder>/certificates. The bundle can hold several roots, so
+      # init-config splits it into one file per cert.
       root-ca:
         type: secret
         name: root-ca-pub-cert
         defaultMode: 0444
         advancedMounts:
           nzbhydra2:
-            nzbhydra2:
-              - path: /config/certificates/infra-mk3-root-ca.crt
-                subPath: ca.crt
+            init-config:
+              - path: /etc/root-ca
                 readOnly: true
+      # Hides the PVC's certificates directory, where the old subPath mount
+      # left an empty file that would fail Hydra's load.
+      certificates:
+        type: emptyDir
+        medium: Memory
+        sizeLimit: 1Mi
+        advancedMounts:
+          nzbhydra2:
+            nzbhydra2:
+              - path: /config/certificates
+                readOnly: true
+            init-config:
+              - path: /certificates
       init-scripts:
         type: configMap
         name: nzbhydra2-init-scripts
