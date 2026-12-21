@@ -13,8 +13,8 @@ spec:
       interval: 1h
       url: oci://ghcr.io/istio/release/charts/istiod
       ref:
-        tag: 1.32.1
-        digest: sha256:9ff6144cf22f5d0da77a9c05daba036a0d7e92594eaaac438935d23433c929e4
+        tag: 1.32.2
+        digest: sha256:3cc819ff3bab7405a23069dabfc04526bc13580a545926c6e38946f30f027737
   driftDetection:
     ignore:
       - paths:
@@ -27,7 +27,7 @@ spec:
   values:
     pilot:
       # A ref containing `/` bypasses hub/tag/variant.
-      image: mirror.gcr.io/istio/pilot:1.32.1-distroless@sha256:15caa91e49ec980a1af89548969ca910463b4741a8877577eb4505e431dd03a5
+      image: mirror.gcr.io/istio/pilot:1.32.2-distroless@sha256:7cb5829019fb2deca57842492375d535e8b1167a2885e9de56c63b061f7d1e5c
       autoscaleMin: 2
       # Right-sized 2026-08-01 from 14d of metrics. Chart default is 500m/2048Mi;
       # measured p95 CPU 13m (p99 17m, max 60m) and peak working set 435Mi. This
@@ -65,9 +65,9 @@ spec:
     global:
       # Injected into gateways and sidecars.
       proxy:
-        image: mirror.gcr.io/istio/proxyv2:1.32.1-distroless@sha256:5976dcf69ffe7e8881d940e26ff9db8d7f293db1beb9a97ad29c64956a40ca67
+        image: mirror.gcr.io/istio/proxyv2:1.32.2-distroless@sha256:20152bbfbfb0f07f1c7f97d9ad3ef3d8989ecf9dc25b6ce4ce0b1da7af391d65
       proxy_init:
-        image: mirror.gcr.io/istio/proxyv2:1.32.1-distroless@sha256:5976dcf69ffe7e8881d940e26ff9db8d7f293db1beb9a97ad29c64956a40ca67
+        image: mirror.gcr.io/istio/proxyv2:1.32.2-distroless@sha256:20152bbfbfb0f07f1c7f97d9ad3ef3d8989ecf9dc25b6ce4ce0b1da7af391d65
       caAddress: cert-manager-istio-csr.istio-system.svc.cluster.local.:443
       istiod:
         # Continuous in-cluster config analysis. Disabled: it emitted ~1600

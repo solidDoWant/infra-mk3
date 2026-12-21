@@ -137,7 +137,7 @@ RUN curl -fsSL -o /usr/local/bin/openapi2jsonschema "https://raw.githubuserconte
     chmod +x /usr/local/bin/openapi2jsonschema
 
 # istioctl
-COPY --from=istio/istioctl:1.32.1@sha256:5e73f1de134f4a5ea9dbef561efb3cb9e32b845a6e99b3397a5932124b8777cf /usr/local/bin/istioctl /usr/local/bin/istioctl
+COPY --from=istio/istioctl:1.32.2@sha256:4ffbffc5ed4eab29121c917527c01264e6f4e0ecd62d6d5bfce11af8809779e9 /usr/local/bin/istioctl /usr/local/bin/istioctl
 
 # flux-local
 # RUN pipx install --include-deps flux-local
