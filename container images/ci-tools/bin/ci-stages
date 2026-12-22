@@ -15,8 +15,11 @@
 #   CI_HOST         the task pod's hostname (seeds the CPU choice)
 #   CI_CPUS         the run's CPU budget, default 8: the dind sidecar's request
 #   REGISTRYGATE_HOSTS  registries the CI cluster's registrygate intercepts
+#   CI_PULL_REQUEST a pull request's number: its labels are read from GitHub
+#                   when the run starts, before any repository code runs
 #   CI_PR_LABELS    a pull request's labels, comma-separated, for the
-#                   test-guard stage (ci.yaml `test-guard: true`)
+#                   test-guard stage (ci.yaml `test-guard: true`), when
+#                   CI_PULL_REQUEST is not set
 #   CI_RUN_LIMITS   the TaskRun's and PipelineRun's start times and time
 #                   limits (lib/run-deadline.py): the stages still running
 #                   shortly before a limit are stopped, so the run still
@@ -204,6 +207,11 @@ if [ "$event" = push ]; then
 		echo "ci-stages: superseded-check says run (exit non-zero); running every stage"
 	fi
 else
+	if [ -n "${CI_PULL_REQUEST:-}" ]; then
+		CI_PR_LABELS=$(CI_CA="$ci/ca-bundle.crt" bash -c 'source "$1/stage-env.sh" && exec sh "$1/pr-labels.sh"' bash "$lib")
+		export CI_PR_LABELS
+		echo "labels: $CI_PR_LABELS"
+	fi
 	# The PR's changes: against its merge base with master.
 	# Both the old and the new path of a moved file.
 	git diff --no-renames --name-only "$(git merge-base HEAD origin/master)" HEAD >"$ci/changed-files"
