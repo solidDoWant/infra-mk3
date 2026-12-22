@@ -37,6 +37,11 @@ docker:
   # builds) clone the golden and add little to it, so promoting them would
   # only carry the old cache forward and use up the once-a-day promotion.
   goldenPipelines: ""
+  # The least time between two promotions of the golden cache, in seconds.
+  # Empty means the promoter's default, a day. Every promotion writes a full
+  # copy of the used part of the cache to Ceph, and the replaced copy stays
+  # until the last build disk cloned from it is gone.
+  promoteIntervalSeconds: ""
   registrygate:
     # Send builds' pulls (and pushes) of the registries registrygate stands
     # in for (ghcr.io, Harbor, ...) through the proxy, authenticated with the
