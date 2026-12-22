@@ -148,8 +148,10 @@ promote_namespace() {
   fi
 
   pvc="$(run_cache_pvc "$ns" "$run")"
-  [ -n "$pvc" ] || return 0
-  kubectl -n "$ns" get pvc "$pvc" >/dev/null 2>&1 || return 0
+  if [ -z "$pvc" ] || ! kubectl -n "$ns" get pvc "$pvc" >/dev/null 2>&1; then
+    log "${ns}: not promoting ${run}: its docker disk is gone or still in use"
+    return 0
+  fi
 
   log "${ns}: promoting ${pvc} (PipelineRun ${run})"
   # Created as a candidate, not yet golden: builds keep cloning the previous
@@ -268,7 +270,11 @@ promote_all() {
   done
 }
 
-# Event-driven: react to push PipelineRuns finishing successfully. Each pass
+# Event-driven: react to push PipelineRuns that finished, passed or failed (see
+# the header). A failed run can't wait for the resync: the cluster keeps only
+# 100 finished pods (kube-controller-manager's terminated-pod-gc-threshold) and
+# deletes the oldest first, and a disk goes with its pod. On 2026-12-22 the
+# disk of a 2.7-hour master run was gone 6 minutes after the run. Each pass
 # starts with a full scan, which catches anything missed while restarting or
 # reconnecting; the watch is restarted every 30 minutes, so that scan also runs
 # as a periodic resync. The watch is bounded with `timeout` rather than
@@ -279,9 +285,9 @@ while :; do
   timeout 1800 kubectl get pipelineruns --all-namespaces \
     -l pipelinesascode.tekton.dev/event-type=push \
     --watch-only \
-    -o jsonpath='{.metadata.namespace}{" "}{.status.conditions[?(@.type=="Succeeded")].status}{"\n"}' \
-    | while read -r ns succeeded; do
-        if [ "$succeeded" = True ]; then
+    -o jsonpath='{.metadata.namespace}{" "}{.status.conditions[?(@.type=="Succeeded")].status}{" "}{.status.conditions[?(@.type=="Succeeded")].reason}{"\n"}' \
+    | while read -r ns succeeded reason; do
+        if [ "$succeeded" = True ] || [ "$reason" = Failed ]; then
           process_namespace "$ns"
         fi
       done || true
