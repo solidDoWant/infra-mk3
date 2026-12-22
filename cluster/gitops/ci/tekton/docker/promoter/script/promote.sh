@@ -30,7 +30,9 @@
 # was skipped because a newer commit replaced the run, ci.yaml
 # `superseded-check`), when its step exited 3 (tekton-step.sh: the same, where
 # the result was too big to keep), or when its sidecar ran out of memory (it
-# was stopped mid-write).
+# was stopped mid-write). Tekton also drops the result of a replaced run when it
+# has many stages, and that run's step passes, so the notes in the cut-off
+# termination message are checked too.
 #
 # Only those builds can promote: Pipelines-as-Code sets the event-type label
 # and branch annotation on PipelineRuns itself, overwriting anything a
@@ -108,6 +110,7 @@ promote_namespace() {
             and ((.value | try fromjson catch []) as $s
               | ($s | length) > 0 and (any($s[]; .name == "cleanup" and .result == "passed") | not)))
           or any(.status.steps[]?; .terminated.exitCode == 3)
+          or any(.status.steps[]?; .terminated.message // "" | contains("superseded: "))
           or any(.status.conditions[]?; .reason == "SidecarOOM"))
       | .metadata.labels["tekton.dev/pipelineRun"]]')"
   run="$(kubectl -n "$ns" get pipelineruns -l pipelinesascode.tekton.dev/event-type=push -o json | jq -r --arg b "$branch" --arg p "$pipelines" --argjson unclean "$unclean" '
