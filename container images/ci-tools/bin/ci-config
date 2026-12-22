@@ -47,6 +47,12 @@ ci.yaml, version 1:
                               # checkout before any stage; exit 0 = a newer commit
                               # exists, so every stage is reported skipped with
                               # the command's first output line
+    stop-check: ./scripts/ci/run-red.sh   # push runs only: run after a stage
+                              # failed, and every 2 minutes from then on, with
+                              # CI_FAILED_STAGES and their logs in CI_STAGE_LOGS
+                              # (<stage>.log); exit 0 = end the run now: the
+                              # stages that have not ended are reported skipped
+                              # with the command's first output line
     prepare: ./scripts/ci/prepare.sh   # run once before any stage starts, in a
                               # stage container; see "The prepare command" below
     test-guard: true          # a `test-guard` stage on every pull request:
@@ -94,10 +100,10 @@ import sys
 import yaml
 
 STAGE_NAME = re.compile(r"^[a-z][a-z0-9-]{0,30}$")
-RESERVED = {"release", "cleanup", "test-guard", "prepare"}
+RESERVED = {"release", "cleanup", "test-guard", "prepare", "stop-check"}
 # A pull request label that selects every stage.
 FULL_LABEL = "ci:full"
-TOP = {"version", "image", "env", "not-code", "stages", "cleanup", "test-guard", "release", "superseded-check", "prepare"}
+TOP = {"version", "image", "env", "not-code", "stages", "cleanup", "test-guard", "release", "superseded-check", "stop-check", "prepare"}
 STAGE_KEYS = {"run", "run-pull-request", "paths", "ignore", "push", "own-tree", "kind", "with", "last"}
 RELEASE_KEYS = {"assets", "build", "images", "charts", "chart-registry"}
 
@@ -195,6 +201,9 @@ def normalize(doc):
     superseded_check = doc.get("superseded-check")
     if superseded_check is not None:
         command(superseded_check, "superseded-check")
+    stop_check = doc.get("stop-check")
+    if stop_check is not None:
+        command(stop_check, "stop-check")
     prepare = doc.get("prepare")
     if prepare is not None:
         command(prepare, "prepare")
@@ -240,6 +249,7 @@ def normalize(doc):
         "cleanup": {"keep-images": keep_images},
         "test-guard": test_guard,
         "superseded-check": superseded_check,
+        "stop-check": stop_check,
         "prepare": prepare,
         "release": release,
     }
