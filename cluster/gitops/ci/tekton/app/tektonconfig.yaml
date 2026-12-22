@@ -144,6 +144,32 @@ spec:
       buckets: 2
     options:
       configMaps:
+        # Tekton's own init containers state no size, so each project namespace's
+        # LimitRange gave them 1Gi. A pod reserves the larger of its biggest
+        # init container and its steps, so every small pod held 1Gi: a run's
+        # reporter uses 24Mi. They only copy a binary and write the step
+        # scripts. TektonConfig has no field for this key.
+        config-defaults:
+          data:
+            default-container-resource-requirements: |
+              prepare:
+                requests:
+                  cpu: 100m
+                  memory: 128Mi
+                limits:
+                  memory: 128Mi
+              place-scripts:
+                requests:
+                  cpu: 100m
+                  memory: 128Mi
+                limits:
+                  memory: 128Mi
+              working-dir-initializer:
+                requests:
+                  cpu: 100m
+                  memory: 128Mi
+                limits:
+                  memory: 128Mi
         config-observability:
           data:
             metrics-protocol: prometheus
