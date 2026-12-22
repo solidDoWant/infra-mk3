@@ -46,7 +46,8 @@ step() {
 head_of() { git -C "$w/origin" rev-parse "$1"; }
 
 # The stages result is compact JSON on one line (lib/stages-report.py).
-stages_of() { grep -o '"name": *"[^"]*"' "$w/output" | cut -d'"' -f4 | tr '\n' ' ' | sed 's/ $//'; }
+# Skipped stages with the same note share one entry, with "names".
+stages_of() { grep -oE '"names?": *("[^"]*"|\[[^]]*\])' "$w/output" | sed -E 's/^"names?": *//' | tr -d '[]"' | tr ',\n' '  ' | sed 's/ $//'; }
 
 echo "=== push: every stage"
 setup "$ws/e2e-push"

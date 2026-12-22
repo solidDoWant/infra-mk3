@@ -229,6 +229,31 @@ class StagesReportTest(unittest.TestCase):
         _, summaries = self.run_report("sim")
         self.assertEqual(summaries, [{"name": "sim", "result": "skipped", "note": "superseded: abc123def456"}])
 
+    def run_of(self, skipped, passed, note):
+        """The result of a run of insurgency-mapgen's 26 stages, and its message."""
+        for name in skipped:
+            self.stage(name, "skipped", note.replace("NAME", name))
+        for name in passed:
+            self.stage(name, 0)
+            (self.out / f"{name}.table").write_text(f"::: stage-table: {name} wall 1185 s, cpu 1281 s, peak 1642 MiB\n")
+        return self.run_report(*skipped, *passed)
+
+    SIM = [f"sim-{i}" for i in range(2, 16)] + ["sim", "sim-pipeline", "sim-slow", "sim-slow-2", "sim-slow-3", "solve", "perf", "scripts"]
+
+    def test_a_small_pull_requests_many_skipped_stages_fit_the_termination_message(self):
+        # Each note names its stage. With an entry per stage this was cut at 2048 bytes.
+        raw, _ = self.run_of(self.SIM, ["lint", "unit", "docs", "test-guard"],
+                             "fast-lane: NAME skipped: no test of it reaches the changed files")
+        self.assertLessEqual(stages_report.wrapped_length(raw), stages_report.RESULT_LIMIT)
+        self.assertLessEqual(len(self.termination_message(raw)), TERMINATION_BUDGET)
+        self.assertEqual(raw.count('"table"'), 4)
+
+    def test_a_superseded_push_fits_and_every_stage_is_named(self):
+        names = [*self.SIM, "lint", "unit", "docs", "test-guard"]
+        raw, summaries = self.run_of(names, [], "superseded: superseded by abc123def456")
+        self.assertLessEqual(len(self.termination_message(raw)), TERMINATION_BUDGET)
+        self.assertEqual(summaries, [{"names": names, "result": "skipped", "note": "superseded: superseded by abc123def456"}])
+
     def test_a_stage_without_an_exit_status_failed(self):
         self.stage("e2e", None)
         _, summaries = self.run_report("e2e")

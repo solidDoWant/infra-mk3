@@ -245,11 +245,22 @@ def post_check_run(repo, name, body):
     return False
 
 
+def ungroup(stages):
+    """One entry per stage: stages-report.py puts skipped stages with the
+    same note in one entry, with "{name}" for the stage's name."""
+    for stage in stages:
+        if "names" not in stage:
+            yield stage
+            continue
+        for name in stage["names"]:
+            yield {"name": name, "result": stage["result"], "note": stage.get("note", "").replace("{name}", name)}
+
+
 def main():
     if sys.argv[1:] == ["follow"]:
         return follow()
     try:
-        stages = json.loads(os.environ.get("STAGES", ""))
+        stages = list(ungroup(json.loads(os.environ.get("STAGES", ""))))
     except ValueError:
         print("ci left no stages result: it did not finish", file=sys.stderr)
         return 1
