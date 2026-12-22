@@ -540,8 +540,9 @@ if [ -n "$leftover" ]; then
 	docker rm -f $leftover >/dev/null 2>&1 || true
 fi
 
-# A run stopped at its time limit fails anyway, so its cache is not kept:
-# no cleanup, which would only take time the step no longer has.
+# A run stopped at its time limit fails anyway, so its cache is not kept (the
+# cache promoter wants a passed cleanup): no cleanup, which would only take time
+# the step no longer has.
 if [ "$event" = push ] && [ -z "$stopped" ]; then
 	date +%s >"$out/cleanup.start"
 	status=0
