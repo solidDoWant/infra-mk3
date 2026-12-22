@@ -29,6 +29,11 @@ spec:
         issuerRef:
           name: security-intermediary-ca
         subject: *subject
+        # Vaultwarden's Alpine image uses AWS-LC as of 1.38.0, which rejects
+        # Ed25519 server certificates by default.
+        privateKey:
+          algorithm: RSA
+          size: 3072
     users:
       vaultwarden:
         username: vaultwarden
