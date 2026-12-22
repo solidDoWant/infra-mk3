@@ -254,6 +254,14 @@ class StagesReportTest(unittest.TestCase):
         self.assertLessEqual(len(self.termination_message(raw)), TERMINATION_BUDGET)
         self.assertEqual(summaries, [{"names": names, "result": "skipped", "note": "superseded: superseded by abc123def456"}])
 
+    def test_an_empty_shared_cache_is_in_the_result_and_still_fits(self):
+        self.stage("unit", 1, "\n".join(f"FAILED tests/test_{i}.py::test_x" for i in range(200)))
+        (self.out / "cache-empty").touch()
+        raw, summaries = self.run_report("unit")
+        self.assertEqual(summaries[-1], {"name": "ci-cache", "result": "empty"})
+        self.assertEqual(summaries[0]["result"], "failed")
+        self.assertLessEqual(stages_report.wrapped_length(raw), stages_report.RESULT_LIMIT)
+
     def test_a_stage_without_an_exit_status_failed(self):
         self.stage("e2e", None)
         _, summaries = self.run_report("e2e")

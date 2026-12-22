@@ -13,7 +13,8 @@
 #   REVISION        the commit to build
 #   CI_REPO         owner/name
 #   CI_CPUS         the dind sidecar's CPU request, default 8
-#   CI_PR_LABELS    pull_request: the labels, for the test guard
+#   CI_PULL_REQUEST pull_request: its number; ci-stages reads its labels
+#   CI_PR_LABELS    pull_request: the labels, without CI_PULL_REQUEST
 #   CI_RUN_LIMITS   the run's time limits, passed on to ci-stages (the
 #                   docker Task's step reads them from its pod's annotation)
 #   RELEASE_REF     release: refs/tags/v<version>
@@ -27,7 +28,19 @@
 # A push step that fails exits 3 when it can't say that ci-cleanup passed: the
 # cache promoter then leaves this run's Docker cache alone. It reads the stages
 # result otherwise, which a failed step doesn't keep.
+#
+# Kubernetes stops the step with SIGTERM when it deletes the pod. Without the
+# trap, Tekton's entrypoint reports only exit code 255 (its code for a process
+# that a signal ended). The trap keeps that code and says what happened.
 set -eu
+# shellcheck disable=SC2329 # the trap calls it
+stopped() {
+	echo "tekton-step: stopped from outside (SIGTERM) while it ran: $doing" >&2
+	echo "tekton-step: Kubernetes is deleting this pod: preempted, evicted, cancelled or out of time. No stage caused this." >&2
+	exit 255
+}
+doing="the checkout"
+trap stopped TERM
 event="${1:?usage: tekton-step.sh pull_request|push|release}"
 : "${CI_TOOLS_IMAGE:?}" "${REPO_URL:?}" "${REVISION:?}" "${CI_REPO:?}"
 WS="${WS:-/workspace/source}"
@@ -87,21 +100,33 @@ ci_tools() {
 		-v /etc/docker/certs.d:/etc/docker/certs.d:ro \
 		-e WS="$WS" -e CI_REPO="$CI_REPO" -e CI_HOST="$(hostname)" -e CI_CPUS="${CI_CPUS:-8}" \
 		-e DOCKER_HOST="${DOCKER_HOST:-tcp://127.0.0.1:2375}" -e REGISTRYGATE_HOSTS="${REGISTRYGATE_HOSTS:-}" \
-		-e CI_PR_LABELS="${CI_PR_LABELS:-}" -e CI_RELEASE_DRY_RUN="${CI_RELEASE_DRY_RUN:-}" \
+		-e CI_PR_LABELS="${CI_PR_LABELS:-}" -e CI_PULL_REQUEST="${CI_PULL_REQUEST:-}" -e CI_RELEASE_DRY_RUN="${CI_RELEASE_DRY_RUN:-}" \
 		-e CI_RUN_LIMITS="${CI_RUN_LIMITS:-}" \
 		"$CI_TOOLS_IMAGE" "$@"
 }
 
 if [ "$event" = release ]; then
-	ci_tools ci-release "$version"
+	doing="ci-release"
+	# In the background: the shell runs a trap during `wait`, but only after a
+	# foreground command ends.
+	ci_tools ci-release "$version" &
+	wait "$!"
 	exit
 fi
 
 status=0
-ci_tools ci-stages "$event" || status=$?
+doing="ci-stages"
+ci_tools ci-stages "$event" &
+wait "$!" || status=$?
+doing="the stages result"
 result="$WS/ci/stages.json"
 if [ ! -s "$result" ]; then
 	echo "tekton-step: ci-stages left no stages result (exit $status)" >&2
+	if docker version >/dev/null 2>&1; then
+		echo "tekton-step: dockerd still answers" >&2
+	else
+		echo "tekton-step: dockerd doesn't answer; see the end of the sidecar-dind container's log" >&2
+	fi
 	# ci-stages runs on the run's dockerd: a broken dockerd disk can stop it
 	# before it prints the stage logs. Print the ones it left.
 	for log in "$WS"/ci/out/*.log; do

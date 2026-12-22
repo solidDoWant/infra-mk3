@@ -3,6 +3,7 @@
 # run's time limit (CI_RUN_LIMITS) keeps its stage-table line in the stages
 # result, a stage still running is stopped and fails with a line saying so,
 # a `last` stage that never started fails too, and the result is written.
+# Then the same for ci.yaml `stop-check`, which ends a push run early.
 # Runs in the ci-tools image (ci-stages takes its lib/ from /ci-tools).
 set -euo pipefail
 if [ ! -x /ci-tools/bin/ci-stages ]; then
@@ -72,6 +73,13 @@ run)
 		esac
 	done
 	case "$name" in
+	stage-broken)
+		echo "FAILED tests/test_a.py::test_a"
+		exit 1 ;;
+	stage-stop-check)
+		echo "$all" >>"$fake/stop-check.calls"
+		echo "a newer commit waits"
+		exit "$(cat "$fake/stop-check.status")" ;;
 	stage-fast)
 		echo "fast ran"
 		echo "::: stage-table: fast wall 1 s, cpu 2 s, peak 3 MiB" >>"$table"
@@ -93,6 +101,7 @@ ps)
 	case "$all" in
 	*--filter*) if [ -f "$fake/slow.pid" ] && kill -0 "$(cat "$fake/slow.pid")" 2>/dev/null; then echo slowid; fi ;;
 	esac ;;
+volume) [ "$1" != inspect ] || [ -f "$fake/warm" ] || exit 1 ;;
 stop) [ -f "$fake/slow.pid" ] && kill -TERM "$(cat "$fake/slow.pid")"; echo stopped >"$fake/stopped" ;;
 esac
 exit 0
@@ -136,12 +145,54 @@ for stage in slow later; do
 	grep -q "^stage $stage: FAILED after [0-9]*s (its log is above" "$dir/out.log" || { cat "$dir/out.log"; fail "the end of the run does not list $stage"; }
 done
 
+check 'any(.[]; .name == "ci-cache" and .result == "empty")' "a run without a cache volume does not say so"
+
 # Without CI_RUN_LIMITS nothing is stopped: fast passes and keeps its line.
 sed -i '/slow:/,/run: slow/d; /later:/,/last: true/d' "$WS/src/ci.yaml"
 unset CI_RUN_LIMITS
 rm -f "$dir/fake/stopped"
+touch "$dir/fake/warm" # this run's disk has the cache volume
 (cd "$WS/src" && timeout 120 /ci-tools/bin/ci-stages push) >"$dir/out.log" 2>&1 || { cat "$dir/out.log"; fail "a run without limits failed"; }
 [ ! -f "$dir/fake/stopped" ] || fail "a run without limits stopped its stages"
 result=$(cat "$WS/ci/stages.json")
 check '.[] | select(.name == "fast") | .table == "1 2 3"' "fast lost its stage-table entry without limits"
+check 'all(.[]; .result != "empty")' "a run with a cache volume says that it was empty"
+
+# stop-check: after a stage failed, exit 0 ends the run. The failed stage
+# keeps its report, the others are skipped with the reason, the cleanup runs.
+cat >"$WS/src/ci.yaml" <<'EOF'
+version: 1
+stop-check: ./red.sh
+stages:
+  broken:
+    run: broken
+  slow:
+    run: slow
+  later:
+    run: later
+    last: true
+EOF
+run_stop_check() {
+	rm -rf "$dir/fake" "$WS/ci/out" "$WS/ci/stages.json"
+	mkdir -p "$dir/fake"
+	echo "$2" >"$dir/fake/stop-check.status"
+	status=0
+	(cd "$WS/src" && STOP_CHECK_SECONDS=1 timeout "$3" /ci-tools/bin/ci-stages "$1") >"$dir/out.log" 2>&1 || status=$?
+	if [ -f "$dir/fake/slow.pid" ]; then kill "$(cat "$dir/fake/slow.pid")" 2>/dev/null || true; fi
+}
+run_stop_check push 0 120
+[ "$status" = 1 ] || { cat "$dir/out.log"; fail "a run ended by its stop-check exited $status, not 1"; }
+result=$(cat "$WS/ci/stages.json")
+check '.[] | select(.name == "broken") | .result == "failed" and (.report | contains("FAILED tests/test_a.py::test_a"))' "broken lost its report"
+check '[.[] | select(.result == "skipped") | .names // [.name] | .[]] == ["slow", "later"]' "slow and later are not skipped"
+check 'all(.[] | select(.result == "skipped"); .note == "stopped: a newer commit waits")' "the skipped stages do not say why"
+check '.[] | select(.name == "cleanup") | .result == "passed"' "the cleanup did not run"
+[ ! -f "$dir/fake/later.started" ] || fail "the last stage started after the stop-check ended the run"
+grep -q -- '-e CI_FAILED_STAGES=broken ' "$dir/fake/stop-check.calls" || fail "the stop-check does not get the failed stages"
+grep -q "^::: ci-stages [0-9a-f]* stage slow skipped " "$dir/out.log" || { cat "$dir/out.log"; fail "the live report does not get slow as skipped"; }
+
+# Any other exit lets the run go on, and asks again.
+run_stop_check push 1 25
+[ "$status" = 124 ] || { cat "$dir/out.log"; fail "a run whose stop-check says no exited $status before its slow stage ended"; }
+[ "$(wc -l <"$dir/fake/stop-check.calls")" -gt 1 ] || fail "the stop-check is not asked again"
 echo "ci-stages-stop_test.sh: ok"

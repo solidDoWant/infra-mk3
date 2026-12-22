@@ -15,8 +15,11 @@
 #   CI_HOST         the task pod's hostname (seeds the CPU choice)
 #   CI_CPUS         the run's CPU budget, default 8: the dind sidecar's request
 #   REGISTRYGATE_HOSTS  registries the CI cluster's registrygate intercepts
+#   CI_PULL_REQUEST a pull request's number: its labels are read from GitHub
+#                   when the run starts, before any repository code runs
 #   CI_PR_LABELS    a pull request's labels, comma-separated, for the
-#                   test-guard stage (ci.yaml `test-guard: true`)
+#                   test-guard stage (ci.yaml `test-guard: true`), when
+#                   CI_PULL_REQUEST is not set
 #   CI_RUN_LIMITS   the TaskRun's and PipelineRun's start times and time
 #                   limits (lib/run-deadline.py): the stages still running
 #                   shortly before a limit are stopped, so the run still
@@ -49,6 +52,12 @@
 # test, say). It is not a secret from the stages (they reach dockerd, which
 # has this container's log), and needn't be: a stage's code can already make
 # its own result whatever it likes.
+#
+# ci.yaml `stop-check` can end a push run early: after a stage failed, and
+# then every STOP_CHECK_SECONDS, it runs in a stage container; exit 0 stops
+# the stages that have not ended, which are reported skipped with the
+# command's first output line. The failed stages keep their reports, the
+# cleanup runs, and the run fails.
 #
 # Each stage gets STAGE_TABLE_FILE, a file of its own in the workspace
 # ($WS/ci/out/<stage>.table). A stage that appends a line
@@ -198,6 +207,11 @@ if [ "$event" = push ]; then
 		echo "ci-stages: superseded-check says run (exit non-zero); running every stage"
 	fi
 else
+	if [ -n "${CI_PULL_REQUEST:-}" ]; then
+		CI_PR_LABELS=$(CI_CA="$ci/ca-bundle.crt" bash -c 'source "$1/stage-env.sh" && exec sh "$1/pr-labels.sh"' bash "$lib")
+		export CI_PR_LABELS
+		echo "labels: $CI_PR_LABELS"
+	fi
 	# The PR's changes: against its merge base with master.
 	# Both the old and the new path of a moved file.
 	git diff --no-renames --name-only "$(git merge-base HEAD origin/master)" HEAD >"$ci/changed-files"
@@ -282,6 +296,13 @@ trap on_early_exit EXIT
 
 # The caches live on dockerd's volume, which the cache promoter keeps after a
 # successful master push run.
+# A new disk has no volumes: the golden cache was missing or unusable, and the
+# whole run is slower. The report task shows that on the commit.
+rm -f "$out/cache-empty"
+if ! docker volume inspect ci-cache >/dev/null 2>&1; then
+	echo "ci-stages: the shared cache is empty; this run builds and compiles everything again"
+	: >"$out/cache-empty"
+fi
 docker volume create gomod >/dev/null
 docker volume create gobuild >/dev/null
 docker volume create ci-cache >/dev/null
@@ -355,12 +376,15 @@ start_stage() {
 	if [ "$(field "${stage%-with}" '.stages[$s].kind // false')" = true ] && [ -x /run/ci-kind/bin/ci-kind-config ]; then
 		mounts+=(-v /run/ci-kind:/run/ci-kind:ro -v /opt/ci-kind:/opt/ci-kind:ro)
 	fi
-	rm -f "$out/$stage.stopped" "$out/$stage.table"
+	rm -f "$out/$stage.stopped" "$out/$stage.ended-early" "$out/$stage.table"
 	date +%s >"$out/$stage.start"
 	(
 		status=0
 		stage_container "$stage" "$cmd" "${mounts[@]}" || status=$?
-		if [ "$status" != 0 ] && [ -f "$out/$stage.stopped" ]; then
+		if [ "$status" != 0 ] && [ -f "$out/$stage.ended-early" ]; then
+			cp "$out/$stage.ended-early" "$out/$stage.log"
+			status=skipped
+		elif [ "$status" != 0 ] && [ -f "$out/$stage.stopped" ]; then
 			echo "ci-stages: stopped after its limit: the run's time limit" >>"$out/$stage.log"
 		elif [ "$status" -gt 128 ]; then
 			echo "ci-stages: docker run ended with status $status (signal $((status - 128))): the stage, its container or the docker client was killed or crashed" >>"$out/$stage.log"
@@ -479,6 +503,46 @@ stop_stages() {
 	fi
 }
 
+# ci.yaml `stop-check`: whether a push run with a failed stage should end now.
+# It decides from CI_FAILED_STAGES (names, space-separated) and their logs in
+# CI_STAGE_LOGS (<stage>.log). Any exit but 0, or no answer in 2 minutes, lets
+# the run go on.
+stop_check=""
+if [ "$event" = push ]; then stop_check=$(jq -r '."stop-check" // empty' <<<"$config"); fi
+stop_check_every="${STOP_CHECK_SECONDS:-120}"
+next_stop_check=0
+checked=""
+ended_early=""
+end_early() {
+	local note stage ids="" now
+	now=$(date +%s)
+	# At once for a stage that has just failed, else every stop_check_every s.
+	[ "$failed" != "$checked" ] || [ "$now" -ge "$next_stop_check" ] || return 0
+	checked=$failed
+	stage_container stop-check "timeout 120 bash -c $(printf %q "$stop_check")" \
+		-e CI_FAILED_STAGES="$(echo "$failed" | xargs)" -e CI_STAGE_LOGS="$out" </dev/null || {
+		next_stop_check=$(($(date +%s) + stop_check_every))
+		return 0
+	}
+	ended_early=1
+	note="stopped: $(head -n 1 "$out/stop-check.log")"
+	echo "ci-stages: $note; ending the run:${remaining:+ $remaining}${last:+ $last}"
+	for stage in $last; do
+		echo "$note" >"$out/$stage.log"
+		date +%s | tee "$out/$stage.start" >"$out/$stage.end"
+		echo skipped >"$out/$stage.exit"
+	done
+	remaining=$(echo "$remaining" "$last" | xargs)
+	last=""
+	for stage in $remaining; do
+		[ ! -f "$out/$stage.exit" ] || continue
+		echo "$note" >"$out/$stage.ended-early"
+		ids="$ids stage-$stage"
+	done
+	# shellcheck disable=SC2086 # a list of names
+	[ -z "$ids" ] || docker stop -t 5 $ids >/dev/null 2>&1 || true
+}
+
 # Prints each stage's log as one block as soon as it ends (a failed one for
 # the live report too), and lists the failed ones again at the end. The `last`
 # stages start once the others have ended.
@@ -495,7 +559,11 @@ while [ -n "$remaining" ] || [ -n "$last" ]; do
 	for stage in $remaining; do
 		if [ ! -f "$out/$stage.exit" ]; then next="$next $stage"; continue; fi
 		took=$(($(cat "$out/$stage.end") - $(cat "$out/$stage.start")))
-		if [ "$(cat "$out/$stage.exit")" = 0 ]; then
+		if [ "$(cat "$out/$stage.exit")" = skipped ]; then
+			announce "$stage"
+			echo "==================== stage $stage: skipped: $(cat "$out/$stage.log") ===================="
+			printed="$printed $stage"
+		elif [ "$(cat "$out/$stage.exit")" = 0 ]; then
 			announce "$stage"
 			echo "==================== stage $stage: passed in ${took}s ===================="
 			cat "$out/$stage.log"
@@ -517,6 +585,7 @@ while [ -n "$remaining" ] || [ -n "$last" ]; do
 			echo 1 >"$out/$stage.exit"
 		done
 	fi
+	if [ -n "$stop_check" ] && [ -n "$failed" ] && [ -z "$stopped$ended_early" ] && [ -n "$remaining" ]; then end_early; fi
 	if [ -n "$remaining" ]; then sleep 2; fi
 done
 kill "$sampler" 2>/dev/null || true
