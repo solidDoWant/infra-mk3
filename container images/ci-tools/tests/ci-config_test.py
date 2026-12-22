@@ -66,6 +66,12 @@ class Checking(unittest.TestCase):
         self.assertEqual(config["superseded-check"], "./check.sh")
         self.assertInvalid("version: 1\nsuperseded-check: ''\nstages:\n  a:\n    run: x\n", "superseded-check")
 
+    def test_stop_check_is_an_optional_command(self):
+        self.assertIsNone(load("version: 1\nstages:\n  a:\n    run: x\n")["stop-check"])
+        config = load("version: 1\nstop-check: ./red.sh\nstages:\n  a:\n    run: x\n")
+        self.assertEqual(config["stop-check"], "./red.sh")
+        self.assertInvalid("version: 1\nstop-check: ''\nstages:\n  a:\n    run: x\n", "stop-check")
+
     def test_a_prepare_command_is_a_command(self):
         self.assertIsNone(load("version: 1\nstages:\n  a:\n    run: x\n")["prepare"])
         config = load("version: 1\nprepare: ./plan.sh\nstages:\n  a:\n    run: x\n")
