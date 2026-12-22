@@ -36,4 +36,34 @@ expect 3 push "" "no stages result"
 expect 1 pull_request "[{\"name\":\"$big\"}]" "too big, pull request"
 expect 1 pull_request "" "no stages result, pull request"
 
+# Kubernetes' SIGTERM goes to the step's whole process group, as Tekton's
+# entrypoint forwards it. The step says so at once and keeps exit code 255.
+# expect_stopped <event> <command that hangs> <what it was doing>
+expect_stopped() {
+	rm -rf "$dir/ws" "$dir/hung"
+	mkdir -p "$dir/ws" "$dir/slow"
+	cp "$dir/bin/git" "$dir/bin/docker" "$dir/slow/"
+	# docker run ends only when its container does, so it outlives the signal.
+	# shellcheck disable=SC2016 # the fake docker expands $1
+	printf '#!/bin/sh\n[ "$1" != version ] || exit 0\ntrap "" TERM\n: >"%s"\nexec sleep 5\n' "$dir/hung" >"$dir/slow/$2"
+	[ "$2" != git ] || printf '#!/bin/sh\n: >"%s"\nexec sleep 5\n' "$dir/hung" >"$dir/slow/git"
+	WS="$dir/ws" PATH="$dir/slow:$PATH" CI_TOOLS_IMAGE=i REPO_URL=u REVISION=r CI_REPO=o/n RELEASE_REF=refs/tags/v1 \
+		setsid sh lib/tekton-step.sh "$1" >"$dir/out.log" 2>&1 &
+	pid=$!
+	for _ in $(seq 50); do [ ! -e "$dir/hung" ] || break; sleep 0.1; done
+	start=$(date +%s)
+	kill -TERM -- "-$pid"
+	status=0
+	wait "$pid" || status=$?
+	took=$(($(date +%s) - start))
+	if [ "$status" != 255 ] || [ "$took" -gt 3 ] || ! grep -q "SIGTERM) while it ran: $3" "$dir/out.log"; then
+		echo "tekton-step_test.sh: stopped during $3: exit $status after ${took}s" >&2
+		cat "$dir/out.log" >&2
+		exit 1
+	fi
+}
+expect_stopped pull_request git "the checkout"
+expect_stopped push docker "ci-stages"
+expect_stopped release docker "ci-release"
+
 echo "tekton-step_test.sh: ok"
