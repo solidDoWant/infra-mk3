@@ -72,6 +72,7 @@ POLL_SECONDS = float(os.environ.get("CI_REPORT_POLL_SECONDS", "15"))
 FOLLOW_READ_SECONDS = 900
 LIVE_LINE = re.compile(r"^::: ci-stages ([0-9a-f]{24}) (start|stages|stage|log)(?: (.*))?$")
 CUT = "[... start of the log cut ...]\n"
+TABLE_VALUE = re.compile(r"^(-|\d+(\.\d+)?)$")
 STAGE_HEADER = re.compile(r"^={20} stage (\S+): (passed in|FAILED after|exit) ")
 NAME_LINE = re.compile(r"^(FAILED|ERROR) \S|--- FAIL:|^panic:")
 # Progress lines the stages' sampler prints, which fill the logs' ends.
@@ -84,14 +85,19 @@ def iso(seconds):
 
 def table_line(stage):
     """The stage's `::: stage-table:` line from its "table" entry
-    ("<wall> <cpu> <peak>", or "<name> <wall> <cpu> <peak>"), or None."""
-    parts = str(stage.get("table", "")).split()
-    if len(parts) == 3:
-        parts.insert(0, stage["name"])
-    if len(parts) != 4:
+    ("[<name> ]<wall> <cpu> <peak>[ <queued>]"), or None."""
+    label, parts = table_parts(stage)
+    if len(parts) not in (3, 4):
         return None
-    label, wall, cpu, peak = parts
-    return f"::: stage-table: {label} wall {wall} s, cpu {cpu} s, peak {peak} MiB"
+    wall, cpu, peak, *queued = parts
+    return f"::: stage-table: {label} wall {wall} s, cpu {cpu} s, peak {peak} MiB" + "".join(f", queued {q} s" for q in queued)
+
+
+def table_parts(stage):
+    """The name and the values of the stage's "table" entry."""
+    parts = str(stage.get("table", "")).split()
+    label = stage["name"] if not parts or TABLE_VALUE.match(parts[0]) else parts.pop(0)
+    return label, parts
 
 
 def kube_get(path, timeout=120):
@@ -247,8 +253,15 @@ def post_check_run(repo, name, body):
 
 def ungroup(stages):
     """One entry per stage: stages-report.py puts skipped stages with the
-    same note in one entry, with "{name}" for the stage's name."""
+    same note in one entry, with "{name}" for the stage's name, and in a
+    long result all the ones with the same result in one, as "stages"."""
     for stage in stages:
+        if "stages" in stage:
+            for packed in stage["stages"].split(";"):
+                name, _, rest = packed.partition(" ")
+                detail = {"seconds": int(rest)} if rest.isdigit() else {"table": rest} if rest else {}
+                yield {"name": name, "result": stage["result"], **detail}
+            continue
         if "names" not in stage:
             yield stage
             continue
@@ -272,6 +285,31 @@ def report_empty_cache(repo, revision):
     }))
 
 
+def report_overflow(repo, revision, counts):
+    """For a result that had no room for the stages' names: says so in a check
+    run and gives each stage its own from the pod's log, as the live report
+    does. Returns whether a stage failed."""
+    text = ", ".join(f"{counts.get(result, 0)} {result}" for result in ("passed", "failed", "skipped"))
+    title = f"too many stages for the stages result: {text}"
+    print(title, file=sys.stderr)
+    failed = counts.get("failed", 0) > 0
+    post_check_run(repo, "ci stages", with_details_url({
+        "name": "ci stages",
+        "head_sha": revision,
+        "status": "completed",
+        "conclusion": "failure" if failed else "neutral",
+        "output": {"title": title, "summary": f"{title}. The stages' own check runs come from the ci pod's log."},
+    }))
+    try:
+        live = Live(repo, revision)
+        with kube_get(ci_pod_log_url()) as response:
+            for raw in response:
+                live.line(raw)
+    except Exception as error:  # noqa: BLE001 - the counts above still stand
+        print(f"the stages could not be read from the ci pod's log: {error}", file=sys.stderr)
+    return failed
+
+
 def main():
     if sys.argv[1:] == ["follow"]:
         return follow()
@@ -284,6 +322,9 @@ def main():
     if any(stage["result"] == "empty" for stage in stages):
         stages = [stage for stage in stages if stage["result"] != "empty"]
         report_empty_cache(repo, revision)
+    overflow = [stage for stage in stages if stage["result"] == "overflow"]
+    if overflow:
+        return 1 if report_overflow(repo, revision, overflow[0]) else 0
     failed = [stage["name"] for stage in stages if stage["result"] not in ("passed", "skipped")]
     logs = {}
     if failed:
@@ -299,7 +340,7 @@ def main():
             failed.append(stage["name"])
         # A skipped stage carries no time (stages-report.py keeps the result small).
         # A passed stage with a stage-table entry carries its wall time there.
-        wall = str(stage.get("table", "")).split()[-3:-2]
+        wall = table_parts(stage)[1][:1]
         took = f" in {stage['seconds']}s" if "seconds" in stage else f" in {wall[0]}s" if wall and wall[0].isdigit() else ""
         title = f"{stage['name']} {stage['result']}{took}"
         print(title)

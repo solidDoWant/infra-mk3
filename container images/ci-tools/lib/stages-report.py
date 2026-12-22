@@ -19,15 +19,24 @@ is left.
 
 A stage that wrote a stage-table line to its STAGE_TABLE_FILE
 (`<stage>.table`: `::: stage-table: <name> wall <s> s, cpu <s> s, peak <MiB>
-MiB`) gets its last one in the result, as "table": "<wall> <cpu> <peak>", or
-"<name> <wall> <cpu> <peak>" when the line names another stage (a passed
+MiB[, queued <s> s]`) gets its last one in the result, as "table": "<wall>
+<cpu> <peak>[ <queued>]", with "<name> " before it when the line names another stage (a passed
 stage then leaves out its "seconds"). The report
-task prints the line again. When the result can't hold every one beside the
-failure reports, the last stages' are left out first.
+task prints the line again.
+
+An entry per stage doesn't fit for a master run of 28 stages. The result then
+loses detail, the least important first, until it fits (shrink): a stage's name
+and result go last. Stages without an entry of their own share one per result,
+{"result": "passed", "stages": "lint 3190;sim 5887 1872 1476 5196"}: each
+stage's name, then its table entry or its seconds. If even the names don't fit,
+the result says only how many stages passed, failed and were skipped
+(OVERFLOW), and ci-report takes the names from the pod's log. So Tekton never
+drops the result, whatever the stages are. ci-report undoes all this (ungroup).
 
     stages-report.py OUT_DIR SUMMARY_JSON STAGE...
 """
 
+import collections
 import json
 import pathlib
 import re
@@ -44,11 +53,14 @@ PYTEST_MARKER = re.compile(r"^(FAILED|ERROR) \S|^=+ .*\b\d+ (failed|errors?)\b.*
 UNMARKED_SHARE = 48
 MARKED_SHARE = 160
 TABLE_UNMARKED_SHARE = 72
+# Failed stages that keep a report here when the result has to lose detail. The
+# report task reads the whole log from the pod: this one is its stand-in.
+KEPT_REPORTS = 1
 TAIL_LINES = 20
 CUT = "\n[...]\n"
-# ::: stage-table: <name> wall <s> s, cpu <s> s, peak <MiB> MiB (a value the
+# ::: stage-table: <name> wall <s> s, cpu <s> s, peak <MiB> MiB[, queued <s> s] (a value the
 # stage could not read is "-").
-TABLE_LINE = re.compile(r"^::: stage-table: (\S+) wall (\S+) s, cpu (\S+) s, peak (\S+) MiB\s*$")
+TABLE_LINE = re.compile(r"^::: stage-table: (\S+) wall (\S+) s, cpu (\S+) s, peak (\S+) MiB(?:, queued (\S+) s)?\s*$")
 TABLE_VALUE = re.compile(r"^(-|\d+(\.\d+)?)$")
 
 
@@ -118,9 +130,9 @@ def table_entry(out, name):
     entry = None
     for line in read(out / f"{name}.table").splitlines():
         match = TABLE_LINE.match(line.strip())
-        if not match or not all(TABLE_VALUE.match(v) for v in match.groups()[1:]) or len(match.group(1)) > 64:
+        if not match or not all(TABLE_VALUE.match(v) for v in match.groups()[1:] if v is not None) or len(match.group(1)) > 64:
             continue
-        label, values = match.group(1), list(match.groups()[1:])
+        label, values = match.group(1), [v for v in match.groups()[1:] if v is not None]
         entry = " ".join(values if label == name else [label, *values])
     return entry
 
@@ -128,10 +140,9 @@ def table_entry(out, name):
 def table_line(name, entry):
     """The stage-table line of a result's "table" entry."""
     parts = entry.split()
-    if len(parts) == 3:
-        parts.insert(0, name)
-    label, wall, cpu, peak = parts
-    return f"::: stage-table: {label} wall {wall} s, cpu {cpu} s, peak {peak} MiB"
+    label = name if TABLE_VALUE.match(parts[0]) else parts.pop(0)
+    wall, cpu, peak, *queued = parts
+    return f"::: stage-table: {label} wall {wall} s, cpu {cpu} s, peak {peak} MiB" + "".join(f", queued {q} s" for q in queued)
 
 
 def stage_summary(out, name):
@@ -159,6 +170,49 @@ def stage_summary(out, name):
     return summary
 
 
+def shrink(summaries, failed, reports, limit):
+    """Drops detail from summaries, the least important first, until the JSON
+    has room for a share for each report of failed. failed loses the stages
+    that no longer have a report."""
+    def over():
+        # A smaller share for a stage stopped at a time limit: the line that says so.
+        reserved = sum(MARKED_SHARE if names_failures(reports[s["name"]]) else TABLE_UNMARKED_SHARE for s in failed)
+        return wrapped_length(encode(summaries)) > limit - reserved
+
+    def drop_reports(keep):
+        # Those that name no failure first, then the last stages'.
+        for s in sorted(reversed(failed), key=lambda s: names_failures(reports[s["name"]])):
+            if len(failed) <= keep or not over():
+                return
+            s["packed"] = True
+            failed.remove(s)
+
+    def drop(key):
+        for s in reversed(summaries):
+            if not over():
+                return
+            s.pop(key, None)
+
+    if not over():
+        return
+    # Loses nothing. Not cleanup: tekton-step.sh and the cache promoter look for its entry.
+    for s in summaries:
+        s["packed"] = s["result"] == "passed" and s["name"] != "cleanup"
+    drop_reports(KEPT_REPORTS)
+    drop("table")
+    drop_reports(0)
+    if over():
+        for s in summaries:
+            if s["result"] == "skipped":
+                s.pop("note", None)
+                s["packed"] = True
+    drop("seconds")
+    if over():
+        counts = collections.Counter(s["result"] for s in summaries)
+        kept = [s for s in summaries if s["name"] == "cleanup"]
+        summaries[:] = [*kept, {**OVERFLOW, **counts}]
+
+
 def fit(summaries, limit=RESULT_LIMIT):
     """Cuts the failure reports so that the JSON of summaries fits in limit
     bytes. Every failed stage gets an equal share of the space left."""
@@ -166,13 +220,7 @@ def fit(summaries, limit=RESULT_LIMIT):
     reports = {s["name"]: s["report"] for s in failed}
     for s in failed:
         s["report"] = ""
-    # The stage-table entries come after a share for each failure report
-    # (a smaller one for a stage stopped at a time limit: room for the line
-    # that says so).
-    reserved = sum(MARKED_SHARE if names_failures(r) else TABLE_UNMARKED_SHARE for r in reports.values())
-    tabled = [s for s in summaries if "table" in s]
-    while tabled and wrapped_length(encode(summaries)) > limit - reserved:
-        del tabled.pop()["table"]
+    shrink(summaries, failed, reports, limit)
     if not failed:
         return summaries
     left = limit - wrapped_length(encode(summaries))
@@ -215,7 +263,7 @@ def wrapped_length(text):
 
 
 # Shown in the table only, and left out of the result.
-TABLE_ONLY = ("memory_peak_bytes", "cpu_seconds")
+TABLE_ONLY = ("memory_peak_bytes", "cpu_seconds", "packed")
 
 
 # A passed stage carries only its name, result and duration (one integer):
@@ -225,6 +273,8 @@ TABLE_ONLY = ("memory_peak_bytes", "cpu_seconds")
 # stage with a stage-table entry carries no duration: ci-report takes the
 # entry's wall time instead.
 PASSED_KEYS = ("name", "result", "seconds", "note", "table")
+# Not a stage: stands for all of them, with how many had each result.
+OVERFLOW = {"name": "stages", "result": "overflow"}
 # Not a stage: ci-report turns it into a neutral check run.
 EMPTY_CACHE = {"name": "ci-cache", "result": "empty"}
 # Stands for the stage's name in the note of grouped skipped stages.
@@ -232,11 +282,17 @@ NAME = "{name}"
 
 
 def encode(summaries):
+    packed = {}
+    for s in summaries:
+        if s.get("packed"):
+            detail = "" if s["result"] == "skipped" else s.get("table", s.get("seconds", ""))
+            packed.setdefault(s["result"], []).append(f"{s['name']} {detail}".strip())
     result = [
-        {key: value for key, value in s.items() if key not in TABLE_ONLY and (s["result"] == "failed" or key in PASSED_KEYS and not (key == "seconds" and (s["result"] == "skipped" or "table" in s)))}
-        for s in summaries
+        {key: value for key, value in s.items() if key not in TABLE_ONLY and (s["result"] in ("failed", "overflow") or key in PASSED_KEYS and not (key == "seconds" and (s["result"] == "skipped" or "table" in s)))}
+        for s in summaries if not s.get("packed")
     ]
-    return json.dumps(group_skipped(result), separators=(",", ":"))
+    shared = [{"result": result, "stages": ";".join(stages)} for result, stages in packed.items()]
+    return json.dumps(shared + group_skipped(result), separators=(",", ":"))
 
 
 def group_skipped(result):
@@ -281,12 +337,13 @@ def main(argv):
     out = pathlib.Path(argv[1])
     # ci-stages leaves this file when the run started without the shared cache.
     extra = "," + json.dumps(EMPTY_CACHE, separators=(",", ":")) if (out / "cache-empty").exists() else ""
-    summaries = fit([stage_summary(out, name) for name in argv[3:]], RESULT_LIMIT - wrapped_length(extra))
-    pathlib.Path(argv[2]).write_text(encode(summaries)[:-1] + extra + "]")
+    summaries = [stage_summary(out, name) for name in argv[3:]]
     print(table(summaries))
     for s in summaries:
         if "table" in s:
             print(table_line(s["name"], s["table"]))
+    result = encode(fit(summaries, RESULT_LIMIT - wrapped_length(extra)))
+    pathlib.Path(argv[2]).write_text(result[:-1] + (extra if result != "[]" else extra[1:]) + "]")
     return 0
 
 

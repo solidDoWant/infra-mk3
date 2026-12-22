@@ -157,6 +157,52 @@ class CiReportTest(unittest.TestCase):
              ("stage: unit", "success", "")],
         )
 
+    def test_packed_stages_each_get_their_check_run(self):
+        result = self.run_report([
+            {"result": "passed", "stages": "lint 31;sim 5887 1872 1476 5196;docs"},
+            {"result": "failed", "stages": "unit 7"},
+            {"result": "skipped", "stages": "perf"},
+        ])
+        self.assertEqual(result.returncode, 1, result.stderr)
+        bodies = [json.loads(body) for _, _, body in FakeGitHub.requests]
+        self.assertEqual([(b["output"]["title"], b["conclusion"]) for b in bodies],
+                         [("lint passed in 31s", "success"), ("sim passed in 5887s", "success"), ("docs passed", "success"),
+                          ("unit failed in 7s", "failure"), ("perf skipped", "skipped")])
+        self.assertIn("::: stage-table: sim wall 5887 s, cpu 1872 s, peak 1476 MiB, queued 5196 s", bodies[1]["output"]["summary"])
+
+    def test_a_result_without_room_for_the_names_is_reported_and_says_so(self):
+        cleanup = {"name": "cleanup", "result": "passed"}
+        for counts, code, conclusion in (({"passed": 58, "failed": 2}, 1, "failure"), ({"passed": 60}, 0, "neutral")):
+            FakeGitHub.requests = []
+            # Without the pod's log: what the counts alone can say.
+            result = self.run_report([cleanup, {"name": "stages", "result": "overflow", **counts}])
+            self.assertEqual(result.returncode, code, result.stderr)
+            (body,) = [json.loads(r[2]) for r in FakeGitHub.requests]
+            self.assertEqual((body["name"], body["conclusion"]), ("ci stages", conclusion))
+            self.assertIn(f"too many stages for the stages result: {counts['passed']} passed, {counts.get('failed', 0)} failed", body["output"]["title"])
+            self.assertIn("could not be read from the ci pod's log", result.stderr)
+
+    def test_a_result_without_room_for_the_names_takes_the_stages_from_the_pods_log(self):
+        global POD_LOG
+        saved = POD_LOG
+        POD_LOG = "\n".join([
+            f"::: ci-stages {NONCE} start",
+            f"::: ci-stages {NONCE} stage unit passed 100 107",
+            f"::: ci-stages {NONCE} log sim",
+            "FAILED tests/sim/test_a.py::test_one",
+            f"::: ci-stages {NONCE} stage sim failed 100 109",
+            "",
+        ])
+        try:
+            result = self.run_report([{"name": "stages", "result": "overflow", "passed": 1, "failed": 1}], kube=True)
+        finally:
+            POD_LOG = saved
+        self.assertEqual(result.returncode, 1, result.stderr)
+        bodies = [json.loads(r[2]) for r in FakeGitHub.requests]
+        self.assertEqual([(b["name"], b["conclusion"]) for b in bodies],
+                         [("ci stages", "failure"), ("stage: unit", "success"), ("stage: sim", "failure")])
+        self.assertIn("FAILED tests/sim/test_a.py::test_one", bodies[2]["output"]["text"])
+
     def test_an_empty_shared_cache_gets_a_neutral_check_run_and_the_run_passes(self):
         result = self.run_report([{"name": "unit", "result": "passed", "seconds": 5}, {"name": "ci-cache", "result": "empty"}])
         self.assertEqual(result.returncode, 0, result.stderr)

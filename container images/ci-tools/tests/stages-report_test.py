@@ -3,6 +3,7 @@
 reports and the size limit of the Task result."""
 
 import contextlib
+import importlib.machinery
 import importlib.util
 import io
 import json
@@ -14,6 +15,9 @@ SCRIPT = pathlib.Path(__file__).resolve().parent.parent / "lib" / "stages-report
 spec = importlib.util.spec_from_file_location("stages_report", SCRIPT)
 stages_report = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(stages_report)
+loader = importlib.machinery.SourceFileLoader("ci_report", str(SCRIPT.parent.parent / "bin" / "ci-report"))
+ci_report = importlib.util.module_from_spec(importlib.util.spec_from_loader("ci_report", loader))
+loader.exec_module(ci_report)
 
 
 # The termination message the step's share of the pod's budget keeps: the
@@ -197,21 +201,89 @@ class StagesReportTest(unittest.TestCase):
             else:
                 self.assertEqual(by_name[name]["table"], f"{1000 + n} {3000 + n} {12000 + n}")
 
-    def test_stage_table_entries_give_way_to_failure_reports(self):
-        names = [f"stage-with-a-long-name-{n}" for n in range(16)]
+    def fits(self, raw):
+        self.assertLessEqual(stages_report.wrapped_length(raw), stages_report.RESULT_LIMIT)
+        self.assertLessEqual(len(self.termination_message(raw)), TERMINATION_BUDGET)
+        self.assertLessEqual(len(raw) + sum(raw.count(c) for c in '"\\'), 1800)  # tekton-step.sh's own limit
+
+    def test_stage_table_entries_give_way_to_a_failure_report(self):
+        names = [f"stage-with-a-long-name-{n}" for n in range(35)]
         for name in names:
             self.stage(name, 0)
             (self.out / f"{name}.table").write_text(f"::: stage-table: {name} wall 1234 s, cpu 12345 s, peak 12345 MiB\n")
         failed = "".join(f"FAILED tests/sim/test_resim.py::test_case_number_{n}_re_simulates - assert\n" for n in range(8))
         self.stage("sim", 1, log="=== short test summary info ===\n" + failed + "=== 8 failed, 970 passed in 1071.35s ===\n")
         raw, summaries = self.run_report(*names, "sim")
-        self.assertLessEqual(len(self.termination_message(raw)), TERMINATION_BUDGET)
-        self.assertLessEqual(len(json.dumps(raw)) - 2, stages_report.RESULT_LIMIT)
+        self.fits(raw)
         self.assertIn("FAILED tests/sim/test_resim.py::test_case_number_0_re_simulates", summaries[-1]["report"])
+        stages = {s["name"]: s for s in ci_report.ungroup(summaries)}
         # The first stages keep theirs; the last ones' are left out.
-        self.assertIn("table", summaries[0])
-        self.assertNotIn("table", summaries[-2])
-        self.assertEqual(summaries[-2]["seconds"], 60)
+        self.assertEqual(stages[names[0]]["table"], "1234 12345 12345")
+        self.assertEqual(stages[names[-1]], {"name": names[-1], "result": "passed", "seconds": 60})
+
+    def write_run(self, stages, note="nothing to test"):
+        """Writes a run's stages, each "name result seconds[ wall cpu peak queued]"."""
+        for n, line in enumerate(stages):
+            name, result, seconds, *table = line.split()
+            log = {"passed": "", "skipped": note, "failed": "x\n" * 40 + f"FAILED tests/sim/test_{n}.py::test_the_{n}_rule_holds_for_every_map - assert 1 == 2\n"}[result]
+            self.stage(name, {"passed": 0, "skipped": "skipped", "failed": 1}[result], log, start=1797900000, end=1797900000 + int(seconds))
+            if table:
+                (self.out / f"{name}.table").write_text("::: stage-table: {} wall {} s, cpu {} s, peak {} MiB, queued {} s\n".format(name, *table))
+        return [line.split()[0] for line in stages]
+
+    def test_finished_master_runs_fit_and_keep_every_stage(self):
+        # insurgency-mapgen's master runs of 2026-12-21: 28 stages, 3 to 10
+        # failed. None fit, so none had a report task.
+        for run, stages in json.loads((SCRIPT.parent.parent / "tests" / "master-runs.json").read_text()).items():
+            with self.subTest(run):
+                stages = stages.split(";")
+                raw, summaries = self.run_report(*self.write_run(stages))
+                self.fits(raw)
+                got = {s["name"]: s for s in ci_report.ungroup(summaries)}
+                self.assertEqual({n: s["result"] for n, s in got.items()}, {s.split()[0]: s.split()[1] for s in stages})
+                self.assertGreaterEqual(sum("FAILED tests/sim/test_" in s.get("report", "") for s in got.values()), 1)
+                for line in stages:
+                    name, result, seconds, *table = line.split()
+                    if table:
+                        self.assertEqual(got[name]["table"], " ".join(table))
+                    elif result == "passed":
+                        self.assertEqual(got[name]["seconds"], int(seconds))
+                # tekton-step.sh and promote.sh look for this entry (cleanup failed in 3 of the runs).
+                self.assertEqual('{"name":"cleanup","result":"passed"' in raw, stages[-1].startswith("cleanup passed"))
+                self.tearDown()
+                self.setUp()
+
+    def test_detail_goes_before_a_name_or_a_result(self):
+        # Every size of run, in every mix of results, with the longest names
+        # ci-config allows (31 characters) and full tables.
+        for count in (1, 5, 15, 28, 40, 45, 60, 200):
+            for kinds in (("failed",), ("passed",), ("skipped",), ("passed", "failed"), ("passed", "failed", "skipped")):
+                with self.subTest(count=count, kinds=kinds):
+                    stages = [f"{f'stage-{n:03}-':x<31} {kinds[n % len(kinds)]} 10799" for n in range(count)]
+                    stages = [s if "skipped" in s else s + " 10799 123456 123456 10799" for s in stages]
+                    names = self.write_run([*stages, "cleanup passed 12"], note="n" * 120)
+                    for n, name in enumerate(names):  # notes that can't share an entry
+                        if "skipped" in stages[min(n, count - 1)] and name != "cleanup":
+                            (self.out / f"{name}.log").write_text(f"{n} " + "n" * 116)
+                    raw, summaries = self.run_report(*names)
+                    self.fits(raw)
+                    self.assertIn('{"name":"cleanup","result":"passed"', raw)
+                    if count <= 40:
+                        self.assertEqual({s["name"]: s["result"] for s in ci_report.ungroup(summaries)},
+                                         {s.split()[0]: s.split()[1] for s in [*stages, "cleanup passed 12"]})
+                    if count >= 60:
+                        counts = {k: sum(f" {k} " in s for s in stages) + (k == "passed") for k in ("passed", "failed", "skipped")}
+                        self.assertEqual(summaries[-1], {"name": "stages", "result": "overflow", **{k: v for k, v in counts.items() if v}})
+                    self.tearDown()
+                    self.setUp()
+
+    def test_a_stage_table_line_with_the_queued_time_is_kept(self):
+        self.stage("unit", 0)
+        (self.out / "unit.table").write_text("::: stage-table: unit wall 98 s, cpu 432 s, peak 1597 MiB, queued 12 s\n")
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            _, summaries = self.run_report("unit")
+        self.assertEqual(summaries, [{"name": "unit", "result": "passed", "table": "98 432 1597 12"}])
+        self.assertIn("::: stage-table: unit wall 98 s, cpu 432 s, peak 1597 MiB, queued 12 s\n", printed.getvalue())
 
     def test_a_stage_that_exited_non_zero_failed_with_its_failure_lines_and_tail(self):
         log = "ok  a\n--- FAIL: TestPush (0.1s)\n    Error Trace: push_test.go:12\n" + "".join(f"line {n}\n" for n in range(40))
