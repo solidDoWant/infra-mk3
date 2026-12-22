@@ -12,8 +12,8 @@ spec:
       # Not cosign-signed upstream, so there is no `verify` block.
       url: oci://ghcr.io/soliddowant/charts/toolgate
       ref:
-        tag: 0.4.15
-        digest: sha256:96b7b625bf4c618687cda72cb3f18cac7f13e92417a98d3ba9988c364b624854
+        tag: 0.5.0
+        digest: sha256:b5ac1ab6514d37f03472dcebd690e6d2382b92873296f2c39a67c82b8b6da39d
   values:
     config:
       # Admin-managed Secrets that templates read as $${templateSecret:NAME/KEY},
@@ -38,7 +38,7 @@ spec:
       image:
         # Repeated from the chart default so Renovate sees repository + tag.
         repository: ghcr.io/soliddowant/toolgate
-        tag: 0.4.15@sha256:0365d9aafd4a0e4a1064bad469039cc13cc792682f6a82dee551ab8db54e1f87
+        tag: 0.5.0@sha256:9fb45ac6b74425c5d78e873f80ce60a1321dfb2a9b3ce690274c8a9f7ca391ec
       database:
         # Split roles: the gateway connects as toolgate_app (rows only), and the
         # chart's pre-install/pre-upgrade hook Job runs the migrations as
@@ -266,7 +266,7 @@ spec:
           matchLabels:
             grafana.home.arpa/instance: grafana
         allowCrossNamespaceImport: true
-      # "toolgate / Claude Code usage": tokens and cost by user, workspace
+      # "toolgate / Usage": tokens and cost by user, workspace
       # and model, from the telemetry above.
       usage:
         enabled: true
