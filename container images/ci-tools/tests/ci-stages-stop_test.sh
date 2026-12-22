@@ -93,6 +93,7 @@ ps)
 	case "$all" in
 	*--filter*) if [ -f "$fake/slow.pid" ] && kill -0 "$(cat "$fake/slow.pid")" 2>/dev/null; then echo slowid; fi ;;
 	esac ;;
+volume) [ "$1" != inspect ] || [ -f "$fake/warm" ] || exit 1 ;;
 stop) [ -f "$fake/slow.pid" ] && kill -TERM "$(cat "$fake/slow.pid")"; echo stopped >"$fake/stopped" ;;
 esac
 exit 0
@@ -136,12 +137,16 @@ for stage in slow later; do
 	grep -q "^stage $stage: FAILED after [0-9]*s (its log is above" "$dir/out.log" || { cat "$dir/out.log"; fail "the end of the run does not list $stage"; }
 done
 
+check 'any(.[]; .name == "ci-cache" and .result == "empty")' "a run without a cache volume does not say so"
+
 # Without CI_RUN_LIMITS nothing is stopped: fast passes and keeps its line.
 sed -i '/slow:/,/run: slow/d; /later:/,/last: true/d' "$WS/src/ci.yaml"
 unset CI_RUN_LIMITS
 rm -f "$dir/fake/stopped"
+touch "$dir/fake/warm" # this run's disk has the cache volume
 (cd "$WS/src" && timeout 120 /ci-tools/bin/ci-stages push) >"$dir/out.log" 2>&1 || { cat "$dir/out.log"; fail "a run without limits failed"; }
 [ ! -f "$dir/fake/stopped" ] || fail "a run without limits stopped its stages"
 result=$(cat "$WS/ci/stages.json")
 check '.[] | select(.name == "fast") | .table == "1 2 3"' "fast lost its stage-table entry without limits"
+check 'all(.[]; .result != "empty")' "a run with a cache volume says that it was empty"
 echo "ci-stages-stop_test.sh: ok"

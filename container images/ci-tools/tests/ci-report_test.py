@@ -157,6 +157,12 @@ class CiReportTest(unittest.TestCase):
              ("stage: unit", "success", "")],
         )
 
+    def test_an_empty_shared_cache_gets_a_neutral_check_run_and_the_run_passes(self):
+        result = self.run_report([{"name": "unit", "result": "passed", "seconds": 5}, {"name": "ci-cache", "result": "empty"}])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        bodies = [json.loads(body) for _, _, body in FakeGitHub.requests]
+        self.assertEqual({b["name"]: b["conclusion"] for b in bodies}, {"ci cache": "neutral", "stage: unit": "success"})
+
     def test_stage_table_lines_are_printed_and_kept_in_the_check_runs(self):
         result = self.run_report([
             {"name": "unit", "result": "passed", "seconds": 59, "table": "58 40 512"},

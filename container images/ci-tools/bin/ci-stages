@@ -282,6 +282,13 @@ trap on_early_exit EXIT
 
 # The caches live on dockerd's volume, which the cache promoter keeps after a
 # successful master push run.
+# A new disk has no volumes: the golden cache was missing or unusable, and the
+# whole run is slower. The report task shows that on the commit.
+rm -f "$out/cache-empty"
+if ! docker volume inspect ci-cache >/dev/null 2>&1; then
+	echo "ci-stages: the shared cache is empty; this run builds and compiles everything again"
+	: >"$out/cache-empty"
+fi
 docker volume create gomod >/dev/null
 docker volume create gobuild >/dev/null
 docker volume create ci-cache >/dev/null

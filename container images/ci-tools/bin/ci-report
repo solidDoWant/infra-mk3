@@ -256,6 +256,22 @@ def ungroup(stages):
             yield {"name": name, "result": stage["result"], "note": stage.get("note", "").replace("{name}", name)}
 
 
+def report_empty_cache(repo, revision):
+    """A neutral check run, only on runs that started without the shared
+    cache: such a run passes, only minutes slower, so nobody noticed when
+    every run of a day did (insurgency-mapgen, 2026-12-21)."""
+    title = "the shared CI cache was empty at the start, so this run was slower"
+    print(f"ci cache: {title}")
+    post_check_run(repo, "ci cache", with_details_url({
+        "name": "ci cache",
+        "head_sha": revision,
+        "status": "completed",
+        "conclusion": "neutral",
+        "output": {"title": title, "summary": f"{title}. One run after a cache reset is normal. When it lasts, "
+                   "look at the first lines of the sidecar-dind container's log and at the cache promoter's log."},
+    }))
+
+
 def main():
     if sys.argv[1:] == ["follow"]:
         return follow()
@@ -265,6 +281,9 @@ def main():
         print("ci left no stages result: it did not finish", file=sys.stderr)
         return 1
     repo, revision = os.environ["CI_REPO"], os.environ["CI_REVISION"]
+    if any(stage["result"] == "empty" for stage in stages):
+        stages = [stage for stage in stages if stage["result"] != "empty"]
+        report_empty_cache(repo, revision)
     failed = [stage["name"] for stage in stages if stage["result"] not in ("passed", "skipped")]
     logs = {}
     if failed:
