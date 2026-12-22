@@ -1,0 +1,18 @@
+---
+# The build service's worker pods (hr.yaml postRenderers). They rank like any
+# app (value 0), so CI pods never outrank them, but they wait for room instead
+# of evicting CI pods (preemptionPolicy Never). Without it, each engine check
+# that didn't fit stopped a pull request run that was minutes from its end
+# (insurgency-mapgen #4370).
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: insurgency-mapgen-worker
+  annotations:
+    # A PriorityClass's value can't be changed in place; Flux deletes and
+    # recreates it when it does.
+    kustomize.toolkit.fluxcd.io/force: enabled
+value: 0
+preemptionPolicy: Never
+globalDefault: false
+description: insurgency-mapgen build workers rank like apps; never preempt.

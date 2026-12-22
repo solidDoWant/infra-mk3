@@ -113,3 +113,16 @@ spec:
     metrics:
       podMonitor:
         enabled: true
+  postRenderers:
+    - kustomize:
+        patches:
+          # The chart has no value for the workers' priority class
+          # (worker-priority.yaml).
+          - target:
+              group: keda.sh
+              version: v1alpha1
+              kind: ScaledJob
+            patch: |
+              - op: add
+                path: /spec/jobTargetRef/template/spec/priorityClassName
+                value: insurgency-mapgen-worker
