@@ -27,7 +27,19 @@
 # A push step that fails exits 3 when it can't say that ci-cleanup passed: the
 # cache promoter then leaves this run's Docker cache alone. It reads the stages
 # result otherwise, which a failed step doesn't keep.
+#
+# Kubernetes stops the step with SIGTERM when it deletes the pod. Without the
+# trap, Tekton's entrypoint reports only exit code 255 (its code for a process
+# that a signal ended). The trap keeps that code and says what happened.
 set -eu
+# shellcheck disable=SC2329 # the trap calls it
+stopped() {
+	echo "tekton-step: stopped from outside (SIGTERM) while it ran: $doing" >&2
+	echo "tekton-step: Kubernetes is deleting this pod: preempted, evicted, cancelled or out of time. No stage caused this." >&2
+	exit 255
+}
+doing="the checkout"
+trap stopped TERM
 event="${1:?usage: tekton-step.sh pull_request|push|release}"
 : "${CI_TOOLS_IMAGE:?}" "${REPO_URL:?}" "${REVISION:?}" "${CI_REPO:?}"
 WS="${WS:-/workspace/source}"
@@ -93,15 +105,27 @@ ci_tools() {
 }
 
 if [ "$event" = release ]; then
-	ci_tools ci-release "$version"
+	doing="ci-release"
+	# In the background: the shell runs a trap during `wait`, but only after a
+	# foreground command ends.
+	ci_tools ci-release "$version" &
+	wait "$!"
 	exit
 fi
 
 status=0
-ci_tools ci-stages "$event" || status=$?
+doing="ci-stages"
+ci_tools ci-stages "$event" &
+wait "$!" || status=$?
+doing="the stages result"
 result="$WS/ci/stages.json"
 if [ ! -s "$result" ]; then
 	echo "tekton-step: ci-stages left no stages result (exit $status)" >&2
+	if docker version >/dev/null 2>&1; then
+		echo "tekton-step: dockerd still answers" >&2
+	else
+		echo "tekton-step: dockerd doesn't answer; see the end of the sidecar-dind container's log" >&2
+	fi
 	# ci-stages runs on the run's dockerd: a broken dockerd disk can stop it
 	# before it prints the stage logs. Print the ones it left.
 	for log in "$WS"/ci/out/*.log; do
