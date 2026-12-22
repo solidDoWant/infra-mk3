@@ -31,7 +31,9 @@
 # `superseded-check`), when its step exited 3 (tekton-step.sh: the same, where
 # the result was too big to keep) or was killed (any status over 1, such as 137
 # for an evicted pod) or never started, or when its sidecar ran out of memory
-# (it was stopped mid-write). Tekton also drops the result of a replaced run when it
+# (it was stopped mid-write; a sidecar that ended with 0 was not: builds run
+# inside it, and one that hits its own memory limit marks it OOMKilled too).
+# Tekton also drops the result of a replaced run when it
 # has many stages, and that run's step passes, so the notes in the cut-off
 # termination message are checked too.
 #
@@ -117,7 +119,8 @@ promote_namespace() {
           or any(.status.steps[]?; (.terminated.exitCode // 0) > 1)
           or (.status.steps // [] | length) == 0
           or any(.status.steps[]?; .terminated.message // "" | contains("superseded: "))
-          or any(.status.conditions[]?; .reason == "SidecarOOM"))
+          or (any(.status.conditions[]?; .reason == "SidecarOOM")
+            and (.status.sidecars // [] | length > 0 and all(.terminated.exitCode == 0) | not)))
       | .metadata.labels["tekton.dev/pipelineRun"]]')"
   run="$(kubectl -n "$ns" get pipelineruns -l pipelinesascode.tekton.dev/event-type=push -o json | jq -r --arg b "$branch" --arg p "$pipelines" --argjson unclean "$unclean" '
     [.items[]
