@@ -134,11 +134,14 @@ githubgate:
   serviceAccounts:
     # PR and default-branch builds (Tekton's default ServiceAccount): fetch
     # the repository, private or public. Runs PR code, so read only. Fetching
-    # any other GitHub repository from a pod is refused.
+    # any other GitHub repository from a pod is refused. The pull request
+    # Pipeline's ci task reads the pull request's labels.
     ci-build:
       enabled: true
       permissions:
         contents: read
+        pull_requests: read
+        issues: read
       proxy:
         enabled: true
     # The pipelines' own reporting tasks: the report task's `stage:` check
