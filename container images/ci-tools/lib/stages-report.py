@@ -225,6 +225,8 @@ TABLE_ONLY = ("memory_peak_bytes", "cpu_seconds")
 # stage with a stage-table entry carries no duration: ci-report takes the
 # entry's wall time instead.
 PASSED_KEYS = ("name", "result", "seconds", "note", "table")
+# Stands for the stage's name in the note of grouped skipped stages.
+NAME = "{name}"
 
 
 def encode(summaries):
@@ -232,7 +234,33 @@ def encode(summaries):
         {key: value for key, value in s.items() if key not in TABLE_ONLY and (s["result"] == "failed" or key in PASSED_KEYS and not (key == "seconds" and (s["result"] == "skipped" or "table" in s)))}
         for s in summaries
     ]
-    return json.dumps(result, separators=(",", ":"))
+    return json.dumps(group_skipped(result), separators=(",", ":"))
+
+
+def group_skipped(result):
+    """Puts skipped stages whose notes differ only in the stage's own name
+    in one entry, {"names": [...], "result": "skipped", "note": ...}, with
+    NAME in the note for the name. A run skips over 20 stages at once (a
+    small pull request, a superseded push): with an entry each, their notes
+    alone passed the termination message's size, Tekton dropped the result
+    and skipped the report task. ci-report undoes this (ungroup)."""
+    grouped, by_note = [], {}
+    for entry in result:
+        note = entry.get("note", "")
+        if entry["result"] != "skipped" or NAME in note:
+            grouped.append(entry)
+            continue
+        note = note.replace(entry["name"], NAME)
+        if note in by_note:
+            by_note[note]["names"].append(entry["name"])
+            continue
+        by_note[note] = {"names": [entry["name"]], "result": "skipped", "note": note, "entry": entry}
+        grouped.append(by_note[note])
+    for i, entry in enumerate(grouped):
+        single = entry.pop("entry", None)
+        if single is not None and len(entry["names"]) == 1:
+            grouped[i] = single
+    return grouped
 
 
 def table(summaries):

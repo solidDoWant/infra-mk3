@@ -143,6 +143,20 @@ class CiReportTest(unittest.TestCase):
         self.assertNotIn("started_at", skipped)
         self.assertEqual(passed["conclusion"], "success")
 
+    def test_grouped_skipped_stages_each_get_their_check_run_and_note(self):
+        result = self.run_report([
+            {"names": ["sim", "sim-2"], "result": "skipped", "note": "fast-lane: {name} skipped: no test"},
+            {"name": "unit", "result": "passed", "seconds": 5},
+        ])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        bodies = [json.loads(body) for _, _, body in FakeGitHub.requests]
+        self.assertEqual(
+            [(b["name"], b["conclusion"], b["output"]["text"]) for b in bodies],
+            [("stage: sim", "skipped", "fast-lane: sim skipped: no test"),
+             ("stage: sim-2", "skipped", "fast-lane: sim-2 skipped: no test"),
+             ("stage: unit", "success", "")],
+        )
+
     def test_stage_table_lines_are_printed_and_kept_in_the_check_runs(self):
         result = self.run_report([
             {"name": "unit", "result": "passed", "seconds": 59, "table": "58 40 512"},
