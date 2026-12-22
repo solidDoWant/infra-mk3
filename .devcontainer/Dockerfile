@@ -119,7 +119,7 @@ RUN mkdir -pv /tmp/cilium && \
 
 # toolgate CLI (MCP gateway client: `toolgate login`, secrets, workspace defaults)
 # renovate: datasource=github-releases depName=solidDoWant/toolgate
-ARG TOOLGATE_VERSION=0.4.15
+ARG TOOLGATE_VERSION=v0.5.0
 RUN mkdir -pv /tmp/toolgate && \
     # Vars for determining download URLs
     KERNEL="$(uname -s | tr '[:upper:]' '[:lower:]')" && \
