@@ -14,13 +14,12 @@
 #         value: ci-tekton
 #
 # with the params below, a `source` emptyDir workspace, and taskRunSpecs that
-# run `labels`, `report-live` and `report` as ci-report and size the `ci`
-# task's dind sidecar (its CPU request is `cpus`).
+# run `report-live` and `report` as ci-report and size the `ci` task's dind
+# sidecar (its CPU request is `cpus`).
 #
-# labels reads the pull request's labels for the test guard. It runs as
-# ci-report and before any repository code. ci clones the pull request merged
-# with master and runs its stages (lib/tekton-step.sh, from the pinned
-# image). report-live, beside ci, gives each stage a check run as it ends.
+# ci clones the pull request merged with master, reads its labels for the test
+# guard and runs its stages (lib/tekton-step.sh, from the pinned image).
+# report-live, beside ci, gives each stage a check run as it ends.
 # report then gives each stage its full check run (failing tests, log tail)
 # and fails the run when one failed. Both run as ci-report and run no
 # repository code.
@@ -54,51 +53,28 @@ spec:
   workspaces:
     - name: source
   tasks:
+    # Never runs: ci reads the labels itself. Tekton refuses a run whose
+    # taskRunSpecs name a task the Pipeline lacks, and the projects'
+    # .tekton/pull-request.yaml still name this one.
     - name: labels
-      params:
-        - name: image
-          value: $(params.ci-tools-image)
-        - name: repo
-          value: $(params.repo)
-        - name: pull_request_number
-          value: $(params.pull_request_number)
+      when:
+        - input: never
+          operator: in
+          values:
+            - run
       taskSpec:
-        params:
-          - name: image
-            type: string
-          - name: repo
-            type: string
-          - name: pull_request_number
-            type: string
-        results:
-          - name: labels
-            type: string
         steps:
           - name: labels
-            image: $(params.image)
+            image: $(params.ci-tools-image)
             computeResources:
               requests:
-                cpu: 100m
-                memory: 128Mi
+                cpu: 10m
+                memory: 32Mi
               limits:
-                memory: 128Mi
-            env:
-              - name: REPO
-                value: $(params.repo)
-              - name: PULL_REQUEST
-                value: $(params.pull_request_number)
-              - name: RESULT
-                value: $(results.labels.path)
-            # Only label-name characters: ci quotes the result in its script.
-            script: |
-              #!/bin/sh
-              set -eu
-              labels=$(ci-pr-labels "$REPO" "$PULL_REQUEST")
-              printf '%s' "$labels" | tr -cd 'A-Za-z0-9,._:/ -' >"$RESULT"
-              echo "labels: $(cat "$RESULT")"
+                memory: 32Mi
+            command:
+              - "true"
     - name: ci
-      runAfter:
-        - labels
       taskRef:
         resolver: cluster
         params:
@@ -114,7 +90,7 @@ spec:
             set -eu
             export CI_TOOLS_IMAGE='$(params.ci-tools-image)' REPO_URL='$(params.repo_url)' \
               REVISION='$(params.revision)' CI_REPO='$(params.repo)' CI_CPUS='$(params.cpus)' \
-              CI_PR_LABELS='$(tasks.labels.results.labels)'
+              CI_PULL_REQUEST='$(params.pull_request_number)'
             docker run --rm "$CI_TOOLS_IMAGE" cat /ci-tools/lib/tekton-step.sh >/tmp/tekton-step.sh
             exec sh /tmp/tekton-step.sh pull_request
       workspaces:
@@ -128,8 +104,6 @@ spec:
     # it has no token and exits at once. No time limit of its own (the task
     # default is 1h): it lasts as long as the ci pod, bounded by the run's.
     - name: report-live
-      runAfter:
-        - labels
       timeout: 0s
       params:
         - name: image
