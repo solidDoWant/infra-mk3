@@ -29,8 +29,9 @@
 # `cleanup` (it failed, it was skipped at the run's time limit, or every stage
 # was skipped because a newer commit replaced the run, ci.yaml
 # `superseded-check`), when its step exited 3 (tekton-step.sh: the same, where
-# the result was too big to keep), or when its sidecar ran out of memory (it
-# was stopped mid-write). Tekton also drops the result of a replaced run when it
+# the result was too big to keep) or was killed (any status over 1, such as 137
+# for an evicted pod) or never started, or when its sidecar ran out of memory
+# (it was stopped mid-write). Tekton also drops the result of a replaced run when it
 # has many stages, and that run's step passes, so the notes in the cut-off
 # termination message are checked too.
 #
@@ -51,7 +52,9 @@ readonly KEEP=2
 # promotion pins another full copy in the RBD trash. Builds finishing inside
 # the interval leave the golden as it is; once it has passed, the next pass
 # (a push build finishing, or the 30-minute resync) promotes the newest one.
-# A project without any golden yet always promotes.
+# A project without any golden yet always promotes. A project's
+# ci.home.arpa/docker-cache-promote-seconds annotation (the project
+# chart's docker.promoteIntervalSeconds) replaces this default.
 readonly PROMOTE_INTERVAL_SECONDS="${PROMOTE_INTERVAL_SECONDS:-86400}"
 # How long to wait for a finished run's pods to finish too (sidecars are
 # stopped after the PipelineRun reports success).
@@ -91,11 +94,13 @@ run_cache_pvc() {
 }
 
 promote_namespace() {
-  local ns="$1" branch pipelines run snapshot pvc
+  local ns="$1" branch pipelines run snapshot pvc interval
   branch="$(kubectl get namespace "$ns" -o jsonpath='{.metadata.annotations.ci\.home\.arpa/default-branch}')"
   [ -n "$branch" ] || return 0
   pipelines="$(kubectl get namespace "$ns" -o jsonpath='{.metadata.annotations.ci\.home\.arpa/docker-cache-golden-pipelines}')"
   [ -n "$pipelines" ] || return 0
+  interval="$(kubectl get namespace "$ns" -o jsonpath='{.metadata.annotations.ci\.home\.arpa/docker-cache-promote-seconds}')"
+  [[ "$interval" =~ ^[0-9]+$ ]] || interval="$PROMOTE_INTERVAL_SECONDS"
 
   # Newest finished push build of a golden pipeline on the default branch
   # (see the header). The branch annotation is the pushed ref
@@ -109,7 +114,8 @@ promote_namespace() {
           any(.status.results[]?; .name == "output"
             and ((.value | try fromjson catch []) as $s
               | ($s | length) > 0 and (any($s[]; .name == "cleanup" and .result == "passed") | not)))
-          or any(.status.steps[]?; .terminated.exitCode == 3)
+          or any(.status.steps[]?; (.terminated.exitCode // 0) > 1)
+          or (.status.steps // [] | length) == 0
           or any(.status.steps[]?; .terminated.message // "" | contains("superseded: "))
           or any(.status.conditions[]?; .reason == "SidecarOOM"))
       | .metadata.labels["tekton.dev/pipelineRun"]]')"
@@ -135,9 +141,9 @@ promote_namespace() {
           or .metadata.labels["ci.home.arpa/docker-cache-candidate"] == "true")
       | .metadata.creationTimestamp]
     | max // empty')"
-  if [ -n "$newest" ] && jq -e --arg t "$newest" --argjson i "$PROMOTE_INTERVAL_SECONDS" \
+  if [ -n "$newest" ] && jq -e --arg t "$newest" --argjson i "$interval" \
       -n '(now - ($t | fromdateiso8601)) < $i' >/dev/null; then
-    log "${ns}: newest golden is from ${newest}, not promoting ${run} before ${PROMOTE_INTERVAL_SECONDS}s have passed"
+    log "${ns}: newest golden is from ${newest}, not promoting ${run} before ${interval}s have passed"
     return 0
   fi
 

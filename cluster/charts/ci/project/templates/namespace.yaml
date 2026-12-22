@@ -58,6 +58,10 @@ metadata:
     # Read by the docker cache promoter: the pipelines whose push builds may
     # become the golden cache.
     ci.home.arpa/docker-cache-golden-pipelines: {{ .Values.docker.goldenPipelines | default (printf "^%s-push$" .Values.name) | quote }}
+    {{- with .Values.docker.promoteIntervalSeconds }}
+    # Read by the docker cache promoter: the least time between promotions.
+    ci.home.arpa/docker-cache-promote-seconds: {{ int64 . | quote }}
+    {{- end }}
     {{- if .Values.cancelSupersededPush.enabled }}
     # Read by the push canceller: the push pipeline whose superseded,
     # not-yet-started default-branch builds it cancels.

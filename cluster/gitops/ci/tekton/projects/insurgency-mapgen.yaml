@@ -68,5 +68,11 @@ spec:
     docker:
       # Two image builds at most at once, each holding its layers twice (build and export).
       cacheVolumeSize: 30Gi
+      # The tests' compile cache goes stale in hours: pull request runs missed
+      # about 25% of their programs in the first 4 hours after a promotion and
+      # 37% after 8. A master run takes 2 to 4 hours, so in practice this
+      # promotes nearly every finished run. The used part of the disk is about
+      # 9 GiB, so 5 promotions a day write about 3% of what Ceph takes anyway.
+      promoteIntervalSeconds: 10800
       registrygate:
         harborHost: harbor.${SECRET_PUBLIC_DOMAIN_NAME}

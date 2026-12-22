@@ -46,7 +46,8 @@ spec:
               # kubectl's cache; the root filesystem is read-only
               HOME: /tmp
               # At most one golden cache promotion per project per day
-              # (promote.sh).
+              # (promote.sh), unless the project's chart sets
+              # docker.promoteIntervalSeconds.
               PROMOTE_INTERVAL_SECONDS: "86400"
             securityContext:
               readOnlyRootFilesystem: true
