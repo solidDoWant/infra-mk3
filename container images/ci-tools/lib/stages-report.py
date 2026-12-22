@@ -225,6 +225,8 @@ TABLE_ONLY = ("memory_peak_bytes", "cpu_seconds")
 # stage with a stage-table entry carries no duration: ci-report takes the
 # entry's wall time instead.
 PASSED_KEYS = ("name", "result", "seconds", "note", "table")
+# Not a stage: ci-report turns it into a neutral check run.
+EMPTY_CACHE = {"name": "ci-cache", "result": "empty"}
 # Stands for the stage's name in the note of grouped skipped stages.
 NAME = "{name}"
 
@@ -277,8 +279,10 @@ def main(argv):
         print("usage: stages-report.py OUT_DIR SUMMARY_JSON STAGE...", file=sys.stderr)
         return 2
     out = pathlib.Path(argv[1])
-    summaries = fit([stage_summary(out, name) for name in argv[3:]])
-    pathlib.Path(argv[2]).write_text(encode(summaries))
+    # ci-stages leaves this file when the run started without the shared cache.
+    extra = "," + json.dumps(EMPTY_CACHE, separators=(",", ":")) if (out / "cache-empty").exists() else ""
+    summaries = fit([stage_summary(out, name) for name in argv[3:]], RESULT_LIMIT - wrapped_length(extra))
+    pathlib.Path(argv[2]).write_text(encode(summaries)[:-1] + extra + "]")
     print(table(summaries))
     for s in summaries:
         if "table" in s:
