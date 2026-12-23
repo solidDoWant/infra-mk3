@@ -12,8 +12,8 @@ spec:
       # Not cosign-signed upstream, so there is no `verify` block.
       url: oci://ghcr.io/soliddowant/charts/toolgate
       ref:
-        tag: 0.5.0
-        digest: sha256:b5ac1ab6514d37f03472dcebd690e6d2382b92873296f2c39a67c82b8b6da39d
+        tag: 0.5.1
+        digest: sha256:ae61617f6ef5615dc7d86227fed836571ef70a72e51d60dd91ce688de9005e8c
   values:
     config:
       # Admin-managed Secrets that templates read as $${templateSecret:NAME/KEY},
@@ -38,7 +38,7 @@ spec:
       image:
         # Repeated from the chart default so Renovate sees repository + tag.
         repository: ghcr.io/soliddowant/toolgate
-        tag: 0.5.0@sha256:9fb45ac6b74425c5d78e873f80ce60a1321dfb2a9b3ce690274c8a9f7ca391ec
+        tag: 0.5.1@sha256:450135823dac6740a0f05904b67fe65fbc1347e68f3567985dd0c7c3ebe99064
       database:
         # Split roles: the gateway connects as toolgate_app (rows only), and the
         # chart's pre-install/pre-upgrade hook Job runs the migrations as
@@ -238,15 +238,6 @@ spec:
     embeddings:
       server:
         enabled: true
-        # Idles at ~480 MiB; embedding the grafana template's tool rows
-        # (many long descriptions) peaks past the chart's 768Mi default and
-        # OOM-looped the server, as the gateway retries every 30s.
-        resources:
-          requests:
-            cpu: 500m
-            memory: 1536Mi
-          limits:
-            memory: 1536Mi
         cache:
           # The chart creates `toolgate-models` once (Helm keeps it on
           # uninstall). RWX so the pre-upgrade download Job can mount it while
