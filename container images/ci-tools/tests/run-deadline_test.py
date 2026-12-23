@@ -52,20 +52,29 @@ class RunDeadlineTest(unittest.TestCase):
         self.assertIsNone(run_deadline.stop_at({"taskRun": "x", "pipelineRun": []}))
         self.assertIsNone(run_deadline.stop_at(limits(task_start="yesterday", pipeline_start=None)))
 
-    def run_script(self, value):
+    def run_script(self, value, event="pull_request"):
         env = dict(os.environ, CI_RUN_LIMITS=value)
-        return subprocess.run([sys.executable, "-I", str(SCRIPT)], env=env, capture_output=True, text=True, timeout=30)
+        return subprocess.run([sys.executable, "-I", str(SCRIPT), event], env=env, capture_output=True, text=True, timeout=30)
 
     def test_the_script_prints_the_stop_time(self):
         result = self.run_script(json.dumps(limits()))
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), str(START - 1 + 5400 - run_deadline.REPORT_RESERVE))
 
+    def test_a_push_run_stops_earlier_for_its_cleanup(self):
+        # The cleanup ends when a pull request run would stop its stages: the
+        # step and the report keep their time.
+        result = self.run_script(json.dumps(limits()), "push")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        end = START - 1 + 5400 - run_deadline.REPORT_RESERVE
+        self.assertEqual(result.stdout.split(), [str(end - run_deadline.CLEANUP_RESERVE), str(end)])
+
     def test_the_script_prints_nothing_without_limits(self):
-        for value in ("", "not json", "{}", "null"):
-            result = self.run_script(value)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(result.stdout, "", value)
+        for event in ("pull_request", "push"):
+            for value in ("", "not json", "{}", "null"):
+                result = self.run_script(value, event)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, "", value)
 
 
 if __name__ == "__main__":

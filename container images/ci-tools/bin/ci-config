@@ -80,7 +80,8 @@ task prints it and puts it in the stage's check run (`stage: <name>`), whose
 title then takes the line's wall time. Shortly before the run's time limit
 (the TaskRun's, or the PipelineRun's less time for the report), the stages
 still running are stopped and fail with `stopped after its limit`, so the
-stages that finished are still reported.
+stages that finished are still reported. A push run stops them 5 minutes
+earlier, for its cleanup: its caches can then be promoted.
 
 The prepare command: `prepare` runs once, after the run has chosen its stages
 and before any of them starts, in a stage container (the same image, caches

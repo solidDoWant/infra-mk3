@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Prints when ci-stages must stop the stages so that the run ends before
 Tekton's time limits, as Unix seconds, or nothing when the limits are not
-known.
+known. For a push run it prints a second time: when its cleanup must end.
 
 When a TaskRun times out, Tekton deletes its pod: the step's result, its log
 and the workspace go with it, and the PipelineRun skips the report task
@@ -23,7 +23,12 @@ containers, print their logs and write the result before the TaskRun's
 limit; the report task needs REPORT_RESERVE seconds before the PipelineRun's
 limit. A timeout of 0 is no limit.
 
-    CI_RUN_LIMITS=<json> run-deadline.py
+A push run stops its stages CLEANUP_RESERVE seconds earlier than that and
+cleans its disk in the time between, because the cache promoter takes only
+cleaned disks: what a run stopped at its limit compiled is then there for the
+next one. A pull request run has no cleanup and stops as late as it can.
+
+    CI_RUN_LIMITS=<json> run-deadline.py pull_request|push
 """
 
 import datetime
@@ -34,6 +39,12 @@ import sys
 
 STEP_RESERVE = 90
 REPORT_RESERVE = 180
+# Stopping the stages takes up to 45 s (ci-stages then gives up on a container
+# that doesn't stop, and skips the cleanup). The longest of about 60 cleanups from
+# 2026-12-17 to 2026-12-23 took 57 s (toolgate; insurgency-mapgen's took at most
+# 19 s): the 255 s left are over four times that, for a disk so full that the
+# cleanup also removes the images and the build cache.
+CLEANUP_RESERVE = 300
 DURATION_PART = re.compile(r"(\d+(?:\.\d+)?)(ns|us|µs|ms|s|m|h)")
 UNIT_SECONDS = {"ns": 1e-9, "us": 1e-6, "µs": 1e-6, "ms": 1e-3, "s": 1, "m": 60, "h": 3600}
 
@@ -88,7 +99,7 @@ def stop_at(limits):
     return int(min(candidates)) if candidates else None
 
 
-def main():
+def main(event):
     raw = os.environ.get("CI_RUN_LIMITS", "")
     if not raw:
         return 0
@@ -99,9 +110,9 @@ def main():
         return 0
     when = stop_at(limits)
     if when is not None:
-        print(when)
+        print(f"{when - CLEANUP_RESERVE} {when}" if event == "push" else when)
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1] if len(sys.argv) > 1 else ""))
