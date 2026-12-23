@@ -15,6 +15,8 @@
 #   CI_CPUS         the dind sidecar's CPU request, default 8
 #   CI_PULL_REQUEST pull_request: its number; ci-stages reads its labels
 #   CI_PR_LABELS    pull_request: the labels, without CI_PULL_REQUEST
+#   CI_PUSH_RUN     push: which of the project's push runs this is (ci.yaml
+#                   `push-run`), empty for the main one
 #   CI_RUN_LIMITS   the run's time limits, passed on to ci-stages (the
 #                   docker Task's step reads them from its pod's annotation)
 #   RELEASE_REF     release: refs/tags/v<version>
@@ -101,7 +103,7 @@ ci_tools() {
 		-e WS="$WS" -e CI_REPO="$CI_REPO" -e CI_HOST="$(hostname)" -e CI_CPUS="${CI_CPUS:-8}" \
 		-e DOCKER_HOST="${DOCKER_HOST:-tcp://127.0.0.1:2375}" -e REGISTRYGATE_HOSTS="${REGISTRYGATE_HOSTS:-}" \
 		-e CI_PR_LABELS="${CI_PR_LABELS:-}" -e CI_PULL_REQUEST="${CI_PULL_REQUEST:-}" -e CI_RELEASE_DRY_RUN="${CI_RELEASE_DRY_RUN:-}" \
-		-e CI_RUN_LIMITS="${CI_RUN_LIMITS:-}" \
+		-e CI_RUN_LIMITS="${CI_RUN_LIMITS:-}" -e CI_PUSH_RUN="${CI_PUSH_RUN:-}" \
 		"$CI_TOOLS_IMAGE" "$@"
 }
 

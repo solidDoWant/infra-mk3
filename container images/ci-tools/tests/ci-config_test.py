@@ -53,7 +53,7 @@ class Checking(unittest.TestCase):
     def test_a_minimal_file_gets_its_defaults(self):
         config = load("version: 1\nstages:\n  unit:\n    run: make test\n")
         self.assertEqual(config["stages"]["unit"], {
-            "run": "make test", "run-pull-request": None, "paths": None, "ignore": [], "push": True,
+            "run": "make test", "run-pull-request": None, "paths": None, "ignore": [], "push": True, "push-run": "",
             "own-tree": False, "kind": False, "with": None, "last": False,
         })
         self.assertEqual(config["env"], {})
@@ -165,6 +165,21 @@ class Selection(unittest.TestCase):
 
     def test_other_labels_keep_the_paths(self):
         self.assertEqual(self.select("pull_request", ["README.md"], ["ci:fullish", "full"]), ["docs"])
+
+    def test_a_named_push_run_runs_only_its_own_stages(self):
+        config = load(BASE + "  nightly:\n    run: make nightly\n    push-run: daily\n")
+        self.assertEqual(ci_config.select(config, "push", []), ["lint", "unit", "e2e", "docs"])
+        self.assertEqual(ci_config.select(config, "push", [], push_run="daily"), ["nightly"])
+        self.assertIn("nightly", ci_config.select(config, "pull_request", ["main.go"]))
+
+    def test_a_push_run_that_no_stage_names_is_refused(self):
+        with self.assertRaises(ci_config.Invalid):
+            ci_config.select(load(BASE), "push", [], push_run="daily")
+
+    def test_push_run_must_be_a_name_of_a_stage_that_pushes_run(self):
+        for extra in ("push-run: ''", "push-run: Daily", "push-run: daily\n    push: false"):
+            with self.subTest(extra), self.assertRaises(ci_config.Invalid):
+                load(BASE + f"  nightly:\n    run: make nightly\n    {extra}\n")
 
     def test_the_ci_full_label_does_not_change_a_push(self):
         self.assertEqual(self.select("push", [], ["ci:full"]), ["lint", "unit", "e2e", "docs"])

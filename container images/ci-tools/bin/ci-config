@@ -41,6 +41,10 @@ ci.yaml, version 1:
       pipeline:
         run: make test-pipeline
         last: true            # starts after every other stage has finished
+      slow:
+        run: make test-slow
+        push-run: daily       # not in the main push run, but in the one whose
+                              # `push-run` Pipeline parameter is `daily`
     cleanup:
       keep-images: ./scripts/ci/e2e-images.sh --node   # prints images to keep
     superseded-check: ./scripts/ci/run-superseded.sh   # push runs only: run in the
@@ -68,7 +72,11 @@ ci.yaml, version 1:
 Which stages a pull request runs: a stage with `paths` runs when a changed
 file matches one of them; a stage without `paths` runs when a changed file
 is not `not-code` and not ignored by the stage's `ignore` (gitignore-like:
-the last matching pattern wins, and `!` un-ignores). A push runs every stage with `push` not false. A release
+the last matching pattern wins, and `!` un-ignores). A push runs every stage with `push` not false. A project
+can have several push PipelineRuns, each with its own `push-run` Pipeline
+parameter (CI_PUSH_RUN here and in the stages): each runs only the stages with
+that `push-run`, and the main one, without the parameter, those without one. So
+no two runs of a commit report the same stage. A release
 runs only the release. A pull request with the label `ci:full` (in
 CI_PR_LABELS, comma-separated) runs every stage, whatever it changed. Globs: `*` stays inside one path segment, `**` spans
 any number of segments.
@@ -105,7 +113,7 @@ RESERVED = {"release", "cleanup", "test-guard", "prepare", "stop-check"}
 # A pull request label that selects every stage.
 FULL_LABEL = "ci:full"
 TOP = {"version", "image", "env", "not-code", "stages", "cleanup", "test-guard", "release", "superseded-check", "stop-check", "prepare"}
-STAGE_KEYS = {"run", "run-pull-request", "paths", "ignore", "push", "own-tree", "kind", "with", "last"}
+STAGE_KEYS = {"run", "run-pull-request", "paths", "ignore", "push", "own-tree", "kind", "with", "last", "push-run"}
 RELEASE_KEYS = {"assets", "build", "images", "charts", "chart-registry"}
 
 
@@ -183,12 +191,17 @@ def normalize(doc):
         need(isinstance(stage.get("last", False), bool), f"{where}.last", "must be true or false")
         need(not (stage.get("last") and (stage.get("kind") or "with" in stage)), where,
              "a `last` stage can't have `kind` or `with`")
+        push_run = stage.get("push-run", "")
+        need("push-run" not in stage or (isinstance(push_run, str) and STAGE_NAME.match(push_run)), f"{where}.push-run",
+             "must be a name of lower-case letters, digits and dashes")
+        need(not push_run or stage.get("push", True), where, "`push-run` needs a stage that runs on pushes")
         out_stages[name] = {
             "run": command(stage.get("run"), f"{where}.run"),
             "run-pull-request": command(stage["run-pull-request"], f"{where}.run-pull-request") if "run-pull-request" in stage else None,
             "paths": strings(stage["paths"], f"{where}.paths") if "paths" in stage else None,
             "ignore": strings(stage["ignore"], f"{where}.ignore") if "ignore" in stage else [],
             "push": bool(stage.get("push", True)),
+            "push-run": push_run,
             "own-tree": bool(stage.get("own-tree", False)),
             "kind": bool(stage.get("kind", False)),
             "with": command(stage["with"], f"{where}.with") if "with" in stage else None,
@@ -216,7 +229,7 @@ def normalize(doc):
         # CI_PR_LABELS. Any change runs it: removing a test is a change.
         out_stages["test-guard"] = {
             "run": 'TEST_GUARD_PR_LABELS="${CI_PR_LABELS:-}" make test-guard',
-            "run-pull-request": None, "paths": ["**"], "ignore": [], "push": False,
+            "run-pull-request": None, "paths": ["**"], "ignore": [], "push": False, "push-run": "",
             "own-tree": False, "kind": False, "with": None, "last": False,
         }
 
@@ -271,12 +284,15 @@ def ignored(path, patterns):
     return result
 
 
-def select(config, event, files, labels=()):
+def select(config, event, files, labels=(), push_run=""):
     if event == "release":
         return ["release"]
     stages = config["stages"]
     if event == "push":
-        return [name for name, s in stages.items() if s["push"]]
+        chosen = [name for name, s in stages.items() if s["push"] and s["push-run"] == push_run]
+        # A run with no stages would pass and test nothing.
+        need(chosen or not push_run, "stages", f"no stage has `push-run: {push_run}`")
+        return chosen
     if FULL_LABEL in labels:
         return list(stages)
     code = [f for f in files if not matches(f, config["not-code"])]
@@ -310,7 +326,7 @@ def main(argv):
             config = load(rest[1] if len(rest) > 1 else "ci.yaml")
             files = [line.strip() for line in sys.stdin if line.strip()] if rest[0] == "pull_request" else []
             labels = [label.strip() for label in os.environ.get("CI_PR_LABELS", "").split(",") if label.strip()]
-            print(" ".join(select(config, rest[0], files, labels)))
+            print(" ".join(select(config, rest[0], files, labels, os.environ.get("CI_PUSH_RUN", ""))))
             return 0
     except Invalid as error:
         print(error, file=sys.stderr)
