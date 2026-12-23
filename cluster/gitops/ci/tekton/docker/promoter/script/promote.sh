@@ -17,8 +17,10 @@
 # layers and compile caches). Promoting only passing builds deadlocked: a
 # change that made the tests recompile pushed every master run past its stage
 # time limit, and because none passed, the next run started from the old cache
-# and recompiled again. Cancelled and timed-out runs never promote: they were
-# stopped mid-write.
+# and recompiled again. That includes a run whose stages ci-tools stopped
+# shortly before the run's time limit: it still cleans its disk and ends on its
+# own (ci-stages). Cancelled runs and runs that Tekton timed out never promote:
+# their dockerd was stopped mid-write.
 #
 # A run of the shared CI (its `ci` task) must also have cleaned its disk:
 # ci-tools' ci-cleanup removes what builds no longer need and fails when the
@@ -26,16 +28,16 @@
 # became the golden cache, every build cloning it emptied it (the docker Task's
 # dind.sh), and it stayed the golden until the next promotion, up to a day
 # later. So a run doesn't promote when its stages result has no passed
-# `cleanup` (it failed, it was skipped at the run's time limit, or every stage
-# was skipped because a newer commit replaced the run, ci.yaml
-# `superseded-check`), when its step exited 3 (tekton-step.sh: the same, where
-# the result was too big to keep) or was killed (any status over 1, such as 137
-# for an evicted pod) or never started, or when its sidecar ran out of memory
-# (it was stopped mid-write; a sidecar that ended with 0 was not: builds run
-# inside it, and one that hits its own memory limit marks it OOMKilled too).
-# Tekton also drops the result of a replaced run when it
-# has many stages, and that run's step passes, so the notes in the cut-off
-# termination message are checked too.
+# `cleanup` (it failed or ran out of time, it was skipped because a stage's
+# container did not stop at the run's time limit, or every stage was skipped
+# because a newer commit replaced the run, ci.yaml `superseded-check`), when
+# its step exited 3 (tekton-step.sh: the same, where the result was too big to
+# keep) or was killed (any status over 1, such as 137 for an evicted pod) or
+# never started, or when its sidecar ran out of memory (it was stopped
+# mid-write; a sidecar that ended with 0 was not: builds run inside it, and one
+# that hits its own memory limit marks it OOMKilled too). Tekton also drops the
+# result of a replaced run when it has many stages, and that run's step passes,
+# so the notes in the cut-off termination message are checked too.
 #
 # Only those builds can promote: Pipelines-as-Code sets the event-type label
 # and branch annotation on PipelineRuns itself, overwriting anything a

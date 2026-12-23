@@ -3,6 +3,8 @@
 # run's time limit (CI_RUN_LIMITS) keeps its stage-table line in the stages
 # result, a stage still running is stopped and fails with a line saying so,
 # a `last` stage that never started fails too, and the result is written.
+# A push run stops early enough for its cleanup, which passes, or fails in time
+# when it hangs; a pull request run stops later and has none.
 # Then the same for ci.yaml `stop-check`, which ends a push run early.
 # Runs in the ci-tools image (ci-stages takes its lib/ from /ci-tools).
 set -euo pipefail
@@ -52,7 +54,11 @@ cat >"$dir/bin/ci-image" <<'EOF'
 #!/bin/sh
 echo fake-ci-image:1
 EOF
-printf '#!/bin/sh\necho cleaned\n' >"$dir/bin/ci-cleanup"
+cat >"$dir/bin/ci-cleanup" <<'EOF'
+#!/bin/sh
+echo cleaned
+[ ! -f "$FAKE_DIR/cleanup-hangs" ] || sleep 300
+EOF
 # The fake dockerd: `fast` writes its stage-table line and passes, `slow`
 # runs until `docker stop`, every other container passes (the CPU list is
 # 0-3, and there is no /dev/kvm).
@@ -102,18 +108,25 @@ ps)
 	*--filter*) if [ -f "$fake/slow.pid" ] && kill -0 "$(cat "$fake/slow.pid")" 2>/dev/null; then echo slowid; fi ;;
 	esac ;;
 volume) [ "$1" != inspect ] || [ -f "$fake/warm" ] || exit 1 ;;
-stop) [ -f "$fake/slow.pid" ] && kill -TERM "$(cat "$fake/slow.pid")"; echo stopped >"$fake/stopped" ;;
+stop) [ ! -f "$fake/stop-fails" ] || exit 1
+	[ -f "$fake/slow.pid" ] && kill -TERM "$(cat "$fake/slow.pid")"; echo stopped >"$fake/stopped" ;;
 esac
 exit 0
 EOF
 chmod +x "$dir/bin/ci-image" "$dir/bin/ci-cleanup" "$dir/bin/docker"
 export PATH="$dir/bin:$PATH" FAKE_DIR="$dir/fake"
 
-# The TaskRun's limit is 1h, from a start that puts the stop (its limit
-# less the step's reserve) 6 s from now.
-reserve=$(python3 -I -c 'import importlib.util as u; s = u.spec_from_file_location("d", "/ci-tools/lib/run-deadline.py"); m = u.module_from_spec(s); s.loader.exec_module(m); print(m.STEP_RESERVE)')
-start=$(date -u -d "@$(($(date +%s) + 6 + reserve - 3600))" +%Y-%m-%dT%H:%M:%SZ)
-export CI_RUN_LIMITS="{\"taskRun\":{\"start\":\"$start\",\"timeout\":\"1h0m0s\"}}"
+read -r step_reserve cleanup_reserve < <(python3 -I -c 'import importlib.util as u; s = u.spec_from_file_location("d", "/ci-tools/lib/run-deadline.py"); m = u.module_from_spec(s); s.loader.exec_module(m); print(m.STEP_RESERVE, m.CLEANUP_RESERVE)')
+# The TaskRun's limit is 1h, from a start that puts the end of a push run's
+# cleanup, which is also when a pull request run stops, $1 s from now.
+set_limit() {
+	last_stop=$(($(date +%s) + $1))
+	limit=$((last_stop + step_reserve))
+	start=$(date -u -d "@$((limit - 3600))" +%Y-%m-%dT%H:%M:%SZ)
+	export CI_RUN_LIMITS="{\"taskRun\":{\"start\":\"$start\",\"timeout\":\"1h0m0s\"}}"
+}
+# The push run's stop is 6 s from now.
+set_limit $((6 + cleanup_reserve))
 
 status=0
 (cd "$WS/src" && timeout 120 /ci-tools/bin/ci-stages push) >"$dir/out.log" 2>&1 || status=$?
@@ -125,6 +138,8 @@ check() { jq -e "$1" <<<"$result" >/dev/null || { cat "$dir/out.log"; echo "$res
 check '.[] | select(.name == "fast") | .result == "passed" and .table == "1 2 3"' "fast lost its stage-table entry"
 check '.[] | select(.name == "slow") | .result == "failed" and (.report | contains("stopped after its limit"))' "slow is not failed as stopped"
 check '.[] | select(.name == "later") | .result == "failed" and (.report | contains("not started"))' "later is not failed as not started"
+check '.[] | select(.name == "cleanup") | .result == "passed"' "a push run stopped at its limit has no passed cleanup"
+[ "$(cat "$WS/ci/out/cleanup.end")" -le "$last_stop" ] || fail "the cleanup ended after its time"
 grep -q '^::: stage-table: fast wall 1 s, cpu 2 s, peak 3 MiB$' "$dir/out.log" || fail "the step log lacks fast's stage-table line"
 grep -q 'stops the stages\|are stopped, before the run' "$dir/out.log" || fail "the step log does not say when the stages stop"
 # The live report's lines: one nonce, the stage list, then each stage once.
@@ -146,6 +161,59 @@ for stage in slow later; do
 done
 
 check 'any(.[]; .name == "ci-cache" and .result == "empty")' "a run without a cache volume does not say so"
+
+# A cleanup that hangs is stopped in time and failed, so the promoter leaves the
+# disk alone. The stop time is long past here: only the cleanup's end counts.
+rm -rf "$dir/fake" "$WS/ci/out" "$WS/ci/stages.json"
+mkdir -p "$dir/fake"
+touch "$dir/fake/cleanup-hangs"
+set_limit 20
+status=0
+(cd "$WS/src" && timeout 120 /ci-tools/bin/ci-stages push) >"$dir/out.log" 2>&1 || status=$?
+[ "$status" = 1 ] || { cat "$dir/out.log"; fail "a run with a hanging cleanup exited $status, not 1"; }
+[ "$(date +%s)" -le $((last_stop + 15)) ] || { cat "$dir/out.log"; fail "a hanging cleanup held the run"; }
+result=$(cat "$WS/ci/stages.json")
+check '.[] | select(.name == "cleanup") | .result == "failed" and (.report | contains("stopped after its limit"))' "a hanging cleanup is not failed as stopped"
+
+# A container that doesn't stop may still write to the disk: no cleanup. In a
+# workspace of its own: the stuck stage writes its end there after the run.
+rm -rf "$dir/fake" "$WS/ci/out" "$WS/ci/stages.json"
+cp -R "$WS" "$dir/stuck"
+mkdir -p "$dir/fake"
+touch "$dir/fake/stop-fails"
+set_limit "$cleanup_reserve"
+status=0
+(cd "$dir/stuck/src" && WS="$dir/stuck" timeout 120 /ci-tools/bin/ci-stages push) >"$dir/out.log" 2>&1 || status=$?
+kill "$(cat "$dir/fake/slow.pid")" 2>/dev/null || true
+[ "$status" = 1 ] || { cat "$dir/out.log"; fail "a run with a container that does not stop exited $status, not 1"; }
+[ "$(date +%s)" -le "$last_stop" ] || fail "a container that does not stop held the run"
+result=$(cat "$dir/stuck/ci/stages.json")
+check '.[] | select(.name == "slow") | .result == "failed" and (.report | contains("the container did not stop"))' "slow is not failed as not stopped"
+check 'all(.[]; .name != "cleanup")' "the disk was cleaned although a container did not stop"
+
+# A pull request run stops its stages only then, and has no cleanup.
+rm -rf "$dir/fake" "$WS/ci/out" "$WS/ci/stages.json"
+mkdir -p "$dir/fake"
+git_src() { git -C "$WS/src" -c user.email=ci@ci -c user.name=ci "$@"; }
+git_src init -q
+git_src add -A
+git_src commit -qm base
+git_src update-ref refs/remotes/origin/master HEAD
+echo change >"$WS/src/code"
+git_src add -A
+git_src commit -qm change
+set_limit 15
+status=0
+(cd "$WS/src" && timeout 120 /ci-tools/bin/ci-stages pull_request) >"$dir/out.log" 2>&1 || status=$?
+[ "$status" = 1 ] || { cat "$dir/out.log"; fail "a stopped pull request run exited $status, not 1"; }
+result=$(cat "$WS/ci/stages.json")
+check '.[] | select(.name == "slow") | .result == "failed" and (.report | contains("stopped after its limit"))' "a pull request's slow is not failed as stopped"
+check 'all(.[]; .name != "cleanup")' "a pull request run has a cleanup"
+end=$(cat "$WS/ci/out/slow.end")
+if [ "$end" -lt "$last_stop" ] || [ "$end" -gt $((last_stop + 15)) ]; then
+	cat "$dir/out.log"
+	fail "a pull request run stopped its stages at $end, not at $last_stop"
+fi
 
 # Without CI_RUN_LIMITS nothing is stopped: fast passes and keeps its line.
 sed -i '/slow:/,/run: slow/d; /later:/,/last: true/d' "$WS/src/ci.yaml"

@@ -23,8 +23,9 @@
 #   CI_RUN_LIMITS   the TaskRun's and PipelineRun's start times and time
 #                   limits (lib/run-deadline.py): the stages still running
 #                   shortly before a limit are stopped, so the run still
-#                   writes its result and the report task runs. Unset: no
-#                   stop.
+#                   writes its result and the report task runs. A push run
+#                   stops them earlier, by the time its cleanup needs: its
+#                   cache can then be promoted. Unset: no stop.
 # and $WS/ci/pod/, files the step copied from the pod (dockerd can't see the
 # step's own mounts): system-ca.crt, trust/ca.crt and ssl-cert-file (the
 # githubgate interceptor's CAs, when the pod is intercepted),
@@ -178,9 +179,24 @@ cpus=${cpuset#* }
 cpuset=${cpuset% *}
 echo "CPU budget: $cpus CPUs; stages pinned to CPUs $cpuset of $available"
 
+# Runs a command, a push run's cleanup work only until $cleanup_by (set with
+# the run's time limits below; empty: no limit). Returns 124 without running it
+# when that time has passed.
+cleanup_by=""
+within() {
+	local left
+	if [ -z "$cleanup_by" ]; then
+		"$@"
+		return
+	fi
+	left=$((cleanup_by - $(date +%s)))
+	[ "$left" -gt 0 ] || return 124
+	timeout -k 5 "$left" "$@"
+}
+
 # Runs a command in the CI image's dev shell, from the checkout.
 in_image() {
-	docker run --rm -i -v "$WS:$WS" -w "$src" "$image" bash -c \
+	within docker run --rm -i -v "$WS:$WS" -w "$src" "$image" bash -c \
 		'source /etc/devshell.sh && git config --global --add safe.directory "*" && "$@"' bash "$@"
 }
 
@@ -254,9 +270,11 @@ echo "::: ci-stages $nonce stages" $stages
 # The run's time limits (CI_RUN_LIMITS): Tekton deletes the pod of a TaskRun
 # that runs out of time, and with it the result and every log, and skips the
 # report task. So the stages still running shortly before a limit are
-# stopped, and the run ends like one with failed stages.
-stop_at=$(python3 -I "$lib/run-deadline.py" || true)
-stopped="" forced=""
+# stopped, and the run ends like one with failed stages. A push run stops them
+# earlier and has until $cleanup_by to stop them and clean its disk.
+stop_at=""
+read -r stop_at cleanup_by < <(python3 -I "$lib/run-deadline.py" "$event") || true
+stopped="" stopped_at="" forced=""
 if [ -n "$stop_at" ]; then
 	echo "ci-stages: the stages still running at $(date -u -d "@$stop_at" +%H:%M:%SZ) are stopped, before the run's time limit"
 fi
@@ -486,6 +504,7 @@ echo "started after $(elapsed)s: $(echo "$first" "$rest" | xargs)"
 stop_stages() {
 	local stage ids
 	stopped=$(date -u +%H:%M:%SZ)
+	stopped_at=$(date +%s)
 	echo "ci-stages: the run's time limit is near; stopping the stages still running:${remaining:+ $remaining}" >&2
 	for stage in $remaining; do echo "$stopped" >"$out/$stage.stopped"; done
 	for stage in $last; do
@@ -496,10 +515,11 @@ stop_stages() {
 		failed="$failed $stage"
 	done
 	last=""
-	ids=$(docker ps -q --filter name='^stage-' || true)
+	# Bounded: a dockerd that doesn't answer must not hold the step (forced).
+	ids=$(timeout -k 5 10 docker ps -q --filter name='^stage-' || true)
 	if [ -n "$ids" ]; then
 		# shellcheck disable=SC2086 # a list of IDs
-		docker stop -t 5 $ids >/dev/null 2>&1 || true
+		timeout -k 5 30 docker stop -t 5 $ids >/dev/null 2>&1 || true
 	fi
 }
 
@@ -576,7 +596,7 @@ while [ -n "$remaining" ] || [ -n "$last" ]; do
 	remaining=$(echo "$next" | xargs)
 	if [ -n "$stop_at" ] && [ -z "$stopped" ] && [ "$(date +%s)" -ge "$stop_at" ]; then
 		stop_stages
-	elif [ -n "$stopped" ] && [ -n "$remaining" ] && [ "$(date +%s)" -ge $((stop_at + 45)) ]; then
+	elif [ -n "$stopped" ] && [ -n "$remaining" ] && [ "$(date +%s)" -ge $((stopped_at + 45)) ]; then
 		# A docker client that doesn't return: the step has to end now.
 		forced=1
 		for stage in $remaining; do
@@ -589,6 +609,20 @@ while [ -n "$remaining" ] || [ -n "$last" ]; do
 	if [ -n "$remaining" ]; then sleep 2; fi
 done
 kill "$sampler" 2>/dev/null || true
+# A `with` job can outlast its stages: the same limit holds for it.
+with_running() {
+	local job
+	for job in "${with_job[@]}"; do [ -f "$out/$job.exit" ] || return 0; done
+	return 1
+}
+while [ -n "$stop_at" ] && [ -z "$forced" ] && with_running; do
+	if [ -z "$stopped" ]; then
+		[ "$(date +%s)" -lt "$stop_at" ] || stop_stages
+	elif [ "$(date +%s)" -ge $((stopped_at + 45)) ]; then
+		forced=1
+	fi
+	sleep 1
+done
 # Not for a docker client that didn't return after the stop.
 [ -n "$forced" ] || wait
 # The failed stages' logs are above, each printed when the stage ended (a
@@ -601,18 +635,28 @@ done
 # Leave nothing but caches on the volume the promoter may keep (a kind
 # cluster left behind is only its node containers), except this container:
 # ci-stages itself runs in one on the same dockerd. Its ID is in the paths
-# Docker bind-mounts its hosts and resolv.conf from.
+# Docker bind-mounts its hosts and resolv.conf from. Not when a docker client
+# didn't return (forced): dockerd may hang, and the disk is not kept.
 self_id=$(grep -o -m1 '/containers/[0-9a-f]\{64\}' /proc/self/mountinfo | cut -d/ -f3 || true)
-leftover=$(docker ps -aq --no-trunc | grep -v -x "${self_id:-none}" || true)
+leftover=""
+if [ -z "$forced" ]; then leftover=$(within docker ps -aq --no-trunc | grep -v -x "${self_id:-none}" || true); fi
 if [ -n "$leftover" ]; then
 	# shellcheck disable=SC2086 # a list of IDs
-	docker rm -f $leftover >/dev/null 2>&1 || true
+	within docker rm -f $leftover >/dev/null 2>&1 || true
 fi
 
-# A run stopped at its time limit fails anyway, so its cache is not kept (the
-# cache promoter wants a passed cleanup): no cleanup, which would only take time
-# the step no longer has.
-if [ "$event" = push ] && [ -z "$stopped" ]; then
+# A push run stopped at its time limit is cleaned too, so the promoter takes
+# its cache (it wants a passed cleanup). Without that, a run too slow for its
+# limit threw away what it compiled, and the next one started from the same old
+# cache and hit the limit again. Its stages were killed, perhaps while they
+# wrote a cache file: the same as a stage killed at its memory limit. JAX warns
+# about a cut-off entry and compiles it again. Not when a docker client didn't
+# return after the stop (forced): a container may still be writing.
+# The cleanup ends by $cleanup_by, or it failed: the report comes before
+# Tekton's limit even when the cleanup hangs.
+if [ "$event" = push ] && [ -n "$forced" ]; then
+	echo "ci-stages: no cleanup, because a container did not stop: this run's cache is not kept" >&2
+elif [ "$event" = push ]; then
 	date +%s >"$out/cleanup.start"
 	status=0
 	keep_cmd=$(jq -r '.cleanup["keep-images"] // empty' <<<"$config")
@@ -621,7 +665,10 @@ if [ "$event" = push ] && [ -z "$stopped" ]; then
 		in_image bash -c "$keep_cmd" </dev/null >"$out/keep-images" 2>"$out/cleanup.log" || status=$?
 	fi
 	if [ "$status" = 0 ]; then
-		ci-cleanup "$image" "$out/keep-images" "$project" >>"$out/cleanup.log" 2>&1 || status=$?
+		within ci-cleanup "$image" "$out/keep-images" "$project" >>"$out/cleanup.log" 2>&1 || status=$?
+	fi
+	if [ "$status" != 0 ] && [ -n "$cleanup_by" ] && [ "$(date +%s)" -ge "$cleanup_by" ]; then
+		echo "ci-stages: stopped after its limit: the time kept for the cleanup before the run's time limit" >>"$out/cleanup.log"
 	fi
 	date +%s >"$out/cleanup.end"
 	echo "$status" >"$out/cleanup.exit"
