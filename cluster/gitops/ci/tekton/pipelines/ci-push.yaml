@@ -24,7 +24,7 @@ spec:
     - name: ci-tools-image
       type: string
       description: The ci-tools image, by digest. Projects leave the default.
-      default: ghcr.io/soliddowant/ci-tools@sha256:be8c763ace7699ac19aded2efee76a8cc7875e9c7dfcf8e6e0c34f84ef81a75b
+      default: ghcr.io/soliddowant/ci-tools@sha256:232f9cedb4b3a8778c8fdd223f45b173b7fcd6757049c15022ed95bec884dabf
     - name: repo_url
       type: string
     - name: revision
@@ -36,6 +36,10 @@ spec:
       type: string
       description: The ci task's dind CPU request, the stages' CPU budget.
       default: "8"
+    - name: push-run
+      type: string
+      description: Which of the project's push runs this is (ci.yaml `push-run`). Empty for the main one.
+      default: ""
   workspaces:
     - name: source
   tasks:
@@ -54,7 +58,8 @@ spec:
           value: |
             set -eu
             export CI_TOOLS_IMAGE='$(params.ci-tools-image)' REPO_URL='$(params.repo_url)' \
-              REVISION='$(params.revision)' CI_REPO='$(params.repo)' CI_CPUS='$(params.cpus)'
+              REVISION='$(params.revision)' CI_REPO='$(params.repo)' CI_CPUS='$(params.cpus)' \
+              CI_PUSH_RUN='$(params.push-run)'
             docker run --rm "$CI_TOOLS_IMAGE" cat /ci-tools/lib/tekton-step.sh >/tmp/tekton-step.sh
             exec sh /tmp/tekton-step.sh push
       workspaces:

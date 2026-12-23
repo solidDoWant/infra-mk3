@@ -35,10 +35,13 @@ spec:
       # Up to 3 pods a run (ci, labels, report); image builds add clone,
       # build and affinity-assistant pods.
       pods: 32
-    # Master push builds run one at a time and queue behind the running one
-    # on busy days; cancel the superseded ones that haven't started.
+    # Two master push builds: the quick one, and the one with the slow stages
+    # (.tekton/push-daily.yaml in the repository). Each runs one at a time and
+    # queues behind the running one on busy days; cancel the superseded ones
+    # that haven't started.
     cancelSupersededPush:
       enabled: true
+      pipeline: insurgency-mapgen-push,insurgency-mapgen-daily
     # Publishes from master: each image is pushed on master pushes that change it
     # (.tekton/images/*-push.yaml in the repository).
     release:
@@ -68,6 +71,9 @@ spec:
     docker:
       # Two image builds at most at once, each holding its layers twice (build and export).
       cacheVolumeSize: 30Gi
+      # The slow stages compile most, and their programs are only kept when
+      # their run can become the golden cache too.
+      goldenPipelines: ^insurgency-mapgen-(push|daily)$
       # The tests' compile cache goes stale in hours: pull request runs missed
       # about 25% of their programs in the first 4 hours after a promotion and
       # 37% after 8. A master run takes 2 to 4 hours, so in practice this
