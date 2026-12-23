@@ -2,7 +2,8 @@
 # Cancels superseded default-branch push builds that haven't started, in each
 # project namespace that opts in (the ci-project chart's cancelSupersededPush:
 # the ci.home.arpa/cancel-superseded-push-pipeline annotation names the
-# pipeline, as in the repository's .tekton/).
+# pipeline, as in the repository's .tekton/, or several with commas between
+# them, each with a queue of its own).
 #
 # Default-branch builds run one at a time, so on a busy day they queue behind
 # the running one, each waiting for a node and then testing an old commit.
@@ -30,11 +31,17 @@ ci_pod_node() {
 }
 
 cancel_namespace() {
-  local ns="$1" branch pipeline scheduled run
+  local ns="$1" branch pipelines pipeline
   branch="$(kubectl get namespace "$ns" -o jsonpath='{.metadata.annotations.ci\.home\.arpa/default-branch}')"
-  pipeline="$(kubectl get namespace "$ns" -o jsonpath='{.metadata.annotations.ci\.home\.arpa/cancel-superseded-push-pipeline}')"
-  [ -n "$branch" ] && [ -n "$pipeline" ] || return 0
+  pipelines="$(kubectl get namespace "$ns" -o jsonpath='{.metadata.annotations.ci\.home\.arpa/cancel-superseded-push-pipeline}')"
+  [ -n "$branch" ] && [ -n "$pipelines" ] || return 0
+  for pipeline in ${pipelines//,/ }; do
+    cancel_pipeline "$ns" "$branch" "$pipeline"
+  done
+}
 
+cancel_pipeline() {
+  local ns="$1" branch="$2" pipeline="$3" scheduled run
   # PipelineRuns whose ci pod is on a node.
   scheduled="$(kubectl -n "$ns" get pods -l tekton.dev/pipelineTask=ci -o json | jq -c '
     [.items[] | select(.spec.nodeName) | .metadata.labels["tekton.dev/pipelineRun"]]')"

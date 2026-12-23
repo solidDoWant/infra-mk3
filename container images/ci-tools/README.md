@@ -16,6 +16,10 @@ by digest, on each run's dind.
 | `ci-report follow` | Gives each stage a check run as soon as it ends (a failed one with its failing tests and the end of its log), from the `ci` pod's step log, and marks the stages that never ended when that pod dies (the Pipelines' report-live task, beside `ci`). |
 | `ci-pr-labels` | A pull request's labels, for the test guard. |
 
+A project can have more than one push PipelineRun, for example a quick one and
+one with the slow stages, each with its own queue. A stage with `push-run: NAME`
+in `ci.yaml` runs only in the one that gives the Pipeline `push-run: NAME`.
+
 No pod holds a credential: registrygate pushes images for the `ci-release`
 ServiceAccount, and githubgate's interceptor sends every GitHub request.
 
