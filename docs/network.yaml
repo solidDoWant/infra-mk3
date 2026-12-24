@@ -218,8 +218,12 @@ devices:
   # docs/setup-tl-sg108e.md and docs/setup-gs308e.md.
   switch-03:
     physical:
-      "7":
+      "1":
         description: switch-05 port 8
+      "7":
+        # Receives almost nothing (2026-12-20): ~90 frames, ~10% errors, while
+        # the same cable and Netgear worked on ports 1 and 2.
+        description: faulty, don't use
       "8":
         description: switch-02 1/1/21
     vlans:
@@ -227,7 +231,7 @@ devices:
         local_vid: 1
         untagged_interfaces:
           ethernet:
-            - 7
+            - 1
             - 8
         management_interface:
           ip_address: 10.1.0.130/16
@@ -235,15 +239,15 @@ devices:
       "400":
         untagged_interfaces:
           ethernet:
-            - 1
             - 2
             - 3
             - 4
             - 5
             - 6
+            - 7
         tagged_interfaces:
           ethernet:
-            - 7
+            - 1
             - 8
   switch-04:
     physical:
@@ -277,7 +281,7 @@ devices:
   switch-05:
     physical:
       "8":
-        description: switch-03 port 7
+        description: switch-03 port 1
     vlans:
       "100":
         local_vid: 1

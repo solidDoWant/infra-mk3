@@ -2,12 +2,12 @@
 
 | Name      | Model  | Firmware   | Management IP | Uplink                    |
 | --------- | ------ | ---------- | ------------- | ------------------------- |
-| switch-05 | GS308E | V1.00.08EN | 10.1.0.132    | port 8 → switch-03 port 7 |
+| switch-05 | GS308E | V1.00.08EN | 10.1.0.132    | port 8 → switch-03 port 1 |
 
 ## Limitations
 
 * **Web UI only, over plain HTTP.** There's no CLI, SSH, SNMP or HTTPS. The playbook drives the web UI instead (see [the module](../ansible/remote/switches/gs308e/library/netgear_plus.py)). The login sends md5(password interleaved with a random number), which is no real protection, and passwords on the change-password form travel as plain text.
-* **The management interface is fixed to the switch's internal VLAN 1.** The UI has no management VLAN setting. So the management VLAN (100) is **untagged** on the uplink, and `local_vid: 1` in [network.yaml](network.yaml) records the mapping. Untagged traffic from switch-03 port 7 is VLAN 100.
+* **The management interface is fixed to the switch's internal VLAN 1.** The UI has no management VLAN setting. So the management VLAN (100) is **untagged** on the uplink, and `local_vid: 1` in [network.yaml](network.yaml) records the mapping. Untagged traffic from switch-03 port 1 is VLAN 100.
 * **Few sessions at once.** The playbook always logs out. Don't leave a browser logged in while it runs.
 * **No PoE**, either as a power source or as a powered device. The PoE model is the GS308EP.
 * **Passwords** are 6-20 characters with an upper case letter, a lower case letter and a digit; the only allowed symbols are `!@#$%^&*()`.
@@ -48,7 +48,7 @@ ansible-playbook remote/switches/gs308e/setup.yaml \
 | Port | Untagged VLAN | Tagged VLANs | PVID | Connected to     |
 | ---- | ------------- | ------------ | ---- | ---------------- |
 | 1-7  | User devices  |              | 400  | user devices     |
-| 8    | Management    | User devices | 1    | switch-03 port 7 |
+| 8    | Management    | User devices | 1    | switch-03 port 1 |
 
 # Relevant links
 
