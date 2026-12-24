@@ -1,0 +1,43 @@
+---
+# Access from the internet. Authentik checks the login at the gateway, before anything
+# reaches Grafana. That check is not here: the host must stay listed for the external
+# gateway in networking/gateways/ingress/policies/authorization-policy.yaml.
+# Grafana's own Authentik login then runs as usual.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: grafana-external
+  labels:
+    external-dns.home.arpa/publish: "true"
+spec:
+  hostnames:
+    - grafana.${SECRET_PUBLIC_DOMAIN_NAME}
+  parentRefs:
+    - name: external-gateway
+      namespace: networking
+  rules:
+    - backendRefs:
+        - name: grafana-service
+          port: 3000
+      filters:
+        # No basic auth or API tokens
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            remove:
+              - Authorization
+        # Cloudflare caches scripts and images by default, and would then serve them
+        # without a login. Browsers may still cache them.
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: Cloudflare-CDN-Cache-Control
+                value: no-store
+    # Send auth requests to the Authentik outpost (proxy forward-auth)
+    - backendRefs:
+        - name: authentik-server
+          namespace: security
+          port: 80
+      matches:
+        - path:
+            type: PathPrefix
+            value: /outpost.goauthentik.io
