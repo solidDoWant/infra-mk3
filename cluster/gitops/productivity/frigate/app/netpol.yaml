@@ -1,0 +1,58 @@
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: frigate
+specs:
+  - description: frigate
+    endpointSelector:
+      matchLabels:
+        app.kubernetes.io/name: frigate
+        app.kubernetes.io/controller: frigate
+        app.kubernetes.io/instance: frigate
+    # No DNS or internet access. The cameras are addressed by IP.
+    egress:
+      - toCIDRSet:
+          - cidrGroupRef: cameras
+        toPorts:
+          - ports:
+              # RTSP video streams
+              - port: "554"
+                protocol: TCP
+              # ONVIF, for PTZ control
+              - port: "8080"
+                protocol: TCP
+    ingress:
+      # Gateway to the web UI, after Authentik. Nothing else may reach this port, because
+      # Frigate trusts the user and group headers it gets there.
+      - fromEndpoints:
+          - matchLabels:
+              io.kubernetes.pod.namespace: networking
+              app.kubernetes.io/name: ingress-gateways
+              gateway.networking.k8s.io/gateway-name: internal-gateway
+        toPorts:
+          - ports:
+              - port: "8971"
+                protocol: TCP
+      # Port 5000 has no authentication and gives every caller admin access. Never open
+      # it to anything but the two rules below.
+      # Kubelet for healthcheck
+      - fromEntities:
+          - host
+        toPorts:
+          - ports:
+              - port: "5000"
+                protocol: TCP
+      # Metrics scraping, limited to the metrics path
+      - fromEndpoints:
+          - matchLabels:
+              io.kubernetes.pod.namespace: monitoring
+              endpoints.netpols.home.arpa/metrics-scraper: "true"
+        toPorts:
+          - ports:
+              - port: "5000"
+                protocol: TCP
+            rules:
+              http:
+                - method: GET
+                  path: /api/metrics
