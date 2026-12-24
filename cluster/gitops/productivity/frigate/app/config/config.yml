@@ -39,21 +39,22 @@ ffmpeg:
   # Lets Apple devices play the H.265 recordings
   apple_compatibility: true
   output_args:
-    # Video only, no audio
-    record: preset-record-generic
+    # Video and audio. go2rtc has already converted the audio to AAC.
+    record: preset-record-generic-audio-copy
 
 go2rtc:
   streams:
     # The camera (HiChip "IPCAM") serves RTSP without credentials.
     # Pulled through ffmpeg, without re-encoding, because the camera's SDP has start
     # codes in its H.265 parameter sets. go2rtc copies them into the MP4 header as is,
-    # and browsers then can't play the live view.
+    # and browsers then can't play the live view. The audio (G.711) is converted to AAC,
+    # which browsers and MP4 files support.
     # 3840x2160 H.265
     tortoise_habitat:
-      - ffmpeg:rtsp://10.6.1.130:554/11#video=copy
+      - ffmpeg:rtsp://10.6.1.130:554/11#video=copy#audio=aac
     # 1280x720 H.265
     tortoise_habitat_sub:
-      - ffmpeg:rtsp://10.6.1.130:554/12#video=copy
+      - ffmpeg:rtsp://10.6.1.130:554/12#video=copy#audio=aac
 
 cameras:
   tortoise_habitat:

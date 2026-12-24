@@ -83,6 +83,9 @@ spec:
               limits:
                 memory: *memory
         pod:
+          labels:
+            # External gateway egress allow. The pod's own netpol limits this to the web port.
+            endpoints.netpols.home.arpa/external-ingress-enabled: "true"
           annotations:
             # k8tz's timezone mounts stop Debian-based images from starting under kata.
             # The web UI uses the browser's timezone.

@@ -40,6 +40,28 @@ spec:
               - tekton.${SECRET_PUBLIC_DOMAIN_NAME}
               - konflate.${SECRET_PUBLIC_DOMAIN_NAME}
               - frigate.${SECRET_PUBLIC_DOMAIN_NAME}
+---
+# The same for the external gateway. A host must be listed here before it gets a route on
+# that gateway, or the app is on the internet without a login.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: external-gateway-authentik-auth
+spec:
+  targetRef:
+    kind: Gateway
+    group: gateway.networking.k8s.io
+    name: external-gateway
+  action: CUSTOM
+  provider:
+    name: authentik
+  rules:
+    - to:
+        - operation:
+            hosts:
+              # Both entries are needed, see above
+              - frigate.${SECRET_PUBLIC_DOMAIN_NAME}
+              - frigate.${SECRET_PUBLIC_DOMAIN_NAME}:*
 ...
 # This approach does not work due to https://github.com/istio/api/issues/3569#issuecomment-3344686050
 # # This needs to be in the networking namespace until https://github.com/istio/api/issues/3569 is fixed.
