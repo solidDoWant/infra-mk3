@@ -1,0 +1,32 @@
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: teleport-session-recordings
+spec:
+  groups:
+    - name: teleport-session-recordings
+      rules:
+        # Teleport still logs a `session.upload` event when an upload fails, so nothing
+        # else shows that recordings are missing. One failed session retries hundreds of
+        # times, so the threshold only ignores a few failed requests, such as during a
+        # Ceph restart.
+        - alert: TeleportSessionRecordingUploadsFailing
+          expr: |
+            sum by (namespace) (
+              increase(s3_requests{
+                job="security/teleport-cluster",
+                operation=~"CreateMultipartUpload|UploadPart|CompleteMultipartUpload|PutObject",
+                result="error"
+              }[15m])
+            ) > 10
+          labels:
+            severity: warning
+          annotations:
+            summary: "Teleport session recordings are failing to upload"
+            description: |
+              Teleport's auth service had {{ $value | humanize }} failed uploads to the
+              teleport-audit-sessions bucket in the last 15 minutes. Recordings of
+              sessions that end now are probably being lost. Check the bucket user's
+              quota first (`radosgw-admin user info` and `radosgw-admin bucket stats`),
+              then the auth pods' logs.

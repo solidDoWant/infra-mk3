@@ -11,7 +11,7 @@ spec:
   bucketName: teleport-audit-sessions
   storageClassName: ssd-replicated-object
   additionalConfig:
-    # Recordings are kept indefinitely and average ~330 KiB per object, so 10G
+    # Recordings are kept for a year and average ~330 KiB per object, so 10G
     # holds ~30k of them; the object cap sits above that so size is the limit
     # that binds. 10000 filled up on 2026-10-17 and every later upload failed
     # with 403 QuotaExceeded.
@@ -21,6 +21,8 @@ spec:
     # HelmRelease — Rook's OBC has no field to enable it (rook/rook#17318). These
     # rules clean up the resulting deleted/old versions so they don't accumulate:
     # drop noncurrent versions after 30 days and remove leftover delete markers.
+    # Recordings expire after a year, the same as Teleport's audit events (its
+    # default retention). With versioning, the space is freed 30 days later.
     bucketLifecycle: |
       {
         "Rules": [
@@ -30,6 +32,14 @@ spec:
             "Prefix": "",
             "AbortIncompleteMultipartUpload": {
               "DaysAfterInitiation": 1
+            }
+          },
+          {
+            "ID": "ExpireRecordings",
+            "Status": "Enabled",
+            "Prefix": "",
+            "Expiration": {
+              "Days": 365
             }
           },
           {
