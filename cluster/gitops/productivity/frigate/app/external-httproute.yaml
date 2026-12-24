@@ -1,0 +1,46 @@
+---
+# Access from the internet. The login check is not here: the host must stay listed for the
+# external gateway in networking/gateways/ingress/policies/authorization-policy.yaml.
+# Otherwise anyone can watch and move the camera.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: frigate-external
+  labels:
+    external-dns.home.arpa/publish: "true"
+spec:
+  hostnames:
+    - frigate.${SECRET_PUBLIC_DOMAIN_NAME}
+  parentRefs:
+    - name: external-gateway
+      namespace: networking
+  rules:
+    - backendRefs:
+        - name: frigate
+          port: 8971
+      filters:
+        # No admin access from the internet. Without groups, Frigate gives everyone its
+        # default role, viewer (see ./config/config.yml). This runs after Authentik has
+        # checked the login and set the header.
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            remove:
+              - x-authentik-groups
+        # Cloudflare caches images and videos by default, and would then serve them
+        # without a login. Frigate doesn't forbid that for recordings.
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: Cache-Control
+                value: private, no-store
+              - name: Cloudflare-CDN-Cache-Control
+                value: no-store
+    # Send auth requests to the Authentik outpost (proxy forward-auth)
+    - backendRefs:
+        - name: authentik-server
+          namespace: security
+          port: 80
+      matches:
+        - path:
+            type: PathPrefix
+            value: /outpost.goauthentik.io
