@@ -102,30 +102,6 @@ spec:
     - name: grafana-image-renderer
     - name: prometheus-crds
 ---
-# The route from the internet. Separate from grafana-app so that it is never applied
-# before the login check it relies on.
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  namespace: flux-system
-  name: &app_name grafana-external-access
-spec:
-  targetNamespace: monitoring
-  commonMetadata:
-    labels:
-      app.kubernetes.io/name: *app_name
-  interval: 5m
-  path: /cluster/gitops/monitoring/grafana/external-access
-  prune: true
-  sourceRef:
-    kind: GitRepository
-    name: infra-mk3
-  wait: true
-  dependsOn:
-    - name: grafana-app
-    # The external gateway's login check
-    - name: ingress-gateways-policies
----
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
