@@ -23,13 +23,17 @@ specs:
               - port: "8080"
                 protocol: TCP
     ingress:
-      # Gateway to the web UI, after Authentik. Nothing else may reach this port, because
+      # Gateways to the web UI, after Authentik. Nothing else may reach this port, because
       # Frigate trusts the user and group headers it gets there.
       - fromEndpoints:
           - matchLabels:
               io.kubernetes.pod.namespace: networking
               app.kubernetes.io/name: ingress-gateways
               gateway.networking.k8s.io/gateway-name: internal-gateway
+          - matchLabels:
+              io.kubernetes.pod.namespace: networking
+              app.kubernetes.io/name: ingress-gateways
+              gateway.networking.k8s.io/gateway-name: external-gateway
         toPorts:
           - ports:
               - port: "8971"
