@@ -11,8 +11,8 @@ spec:
       interval: 1h
       url: oci://ghcr.io/intel/intel-gpu-resource-driver-chart
       ref:
-        tag: 0.12.1
-        digest: sha256:1901047392b64f7c7913f6be61ce06a3428395e3c855476b32be02d3f89e01de
+        tag: 0.13.0
+        digest: sha256:b5364e7362030fd5711895f66785fc3d8ac1d5fbf1a6a12a9d30c2d76a21f5af
   values:
     cdi:
       staticPath: /var/cdi/static
@@ -32,15 +32,10 @@ spec:
       # claims that class, and KubeVirt runs on these same nodes, so an
       # unattended rebind would tear a GPU away from the container workloads.
       #
-      # This value only half-works: the chart nests --manage-binding=false
-      # inside its `if healthMonitoring.enabled` block, so with monitoring off
-      # the flag is never passed and the binary default (true) wins. What the
-      # value DOES still do is restrict the gpu-vfio.intel.com DeviceClass to
-      # already-vfio-bound GPUs (and gpu.intel.com to i915/xe-bound ones), so no
-      # claim can reach the rebind path. extraArgs closes the daemon-side gap.
-      # Drop it if upstream unnests the flag.
+      # Setting this to false passes --manage-binding=false to the plugin, and
+      # restricts the gpu-vfio.intel.com DeviceClass to already-vfio-bound GPUs
+      # (and gpu.intel.com to i915/xe-bound ones).
       manageBinding:
         enabled: false
-      extraArgs: --manage-binding=false
     nodeFeatureRules:
       enabled: true
