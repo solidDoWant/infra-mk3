@@ -116,3 +116,63 @@ stringData:
           order: 0
           group: !KeyOf grafana-group
           target: !KeyOf grafana-application
+      # Login check at the external gateway, for access from the internet. Grafana's own
+      # login (above) still runs after it. An application has a single provider, so this
+      # needs a second application.
+      - model: authentik_providers_proxy.proxyprovider
+        id: grafana-external-provider
+        identifiers:
+          name: Grafana external access
+        attrs:
+          name: Grafana external access
+          mode: forward_single
+          external_host: https://grafana.${SECRET_PUBLIC_DOMAIN_NAME}
+          # Browser logins only, no credentials in the Authorization header
+          intercept_header_auth: false
+          authentication_flow:
+            !Find [authentik_flows.flow, [slug, password-authentication-flow]]
+          authorization_flow:
+            !Find [authentik_flows.flow, [slug, implicit-authorization-flow]]
+          invalidation_flow: !Find [authentik_flows.flow, [slug, invalidation-flow]]
+          # Long-lived, because renewing the proxy cookie mid-session breaks the
+          # requests of single-page apps. Renewal then happens on a normal page load.
+          access_token_validity: days=7
+          refresh_token_validity: days=30
+          property_mappings:
+            - !Find [
+                authentik_providers_oauth2.scopemapping,
+                [name, "authentik default OAuth Mapping: Application Entitlements"],
+              ]
+            - !Find [
+                authentik_providers_oauth2.scopemapping,
+                [name, "authentik default OAuth Mapping: OpenID 'email'"],
+              ]
+            - !Find [
+                authentik_providers_oauth2.scopemapping,
+                [name, "authentik default OAuth Mapping: OpenID 'openid'"],
+              ]
+            - !Find [
+                authentik_providers_oauth2.scopemapping,
+                [name, "authentik default OAuth Mapping: OpenID 'profile'"],
+              ]
+            - !Find [
+                authentik_providers_oauth2.scopemapping,
+                [name, "authentik default OAuth Mapping: Proxy outpost reduced"],
+              ]
+      - model: authentik_core.application
+        id: grafana-external-application
+        identifiers:
+          slug: grafana-external
+        attrs:
+          name: Grafana external access
+          slug: grafana-external
+          group: Infra access
+          provider: !KeyOf grafana-external-provider
+          policy_engine_mode: any
+          # Hidden from the app list, which already has Grafana
+          meta_launch_url: blank://blank
+      - model: authentik_policies.policybinding
+        identifiers:
+          order: 0
+          group: !KeyOf grafana-group
+          target: !KeyOf grafana-external-application
