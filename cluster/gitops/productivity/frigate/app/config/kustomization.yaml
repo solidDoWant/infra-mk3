@@ -11,7 +11,7 @@ configMapGenerator:
         # restart-workload-on-config-changes Kyverno policy restarts it on changes.
         kyverno.home.arpa/reload: "true"
       annotations:
-        # Frigate has its own {FRIGATE_*} substitution, from the container's env.
+        # Nothing to substitute, and a stray $ would fail the whole Kustomization.
         kustomize.toolkit.fluxcd.io/substitute: disabled
       # The HelmRelease references this ConfigMap by a fixed name.
       disableNameSuffixHash: true
