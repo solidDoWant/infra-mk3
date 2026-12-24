@@ -244,7 +244,7 @@ For non-app-template charts, use a standalone `pdb.yaml`.
 
 The skill should handle all of the following automatically (don't tell the user to do them):
 - Add the new service's `ks.yaml` to the domain's `kustomization.yaml`
-- For proxy forward-auth services: add the hostname to the `hosts` list in `cluster/gitops/networking/gateways/ingress/policies/authorization-policy.yaml`
+- For proxy forward-auth services: add the hostname, both with and without `:*`, to the `hosts` list in `cluster/gitops/networking/gateways/ingress/policies/authorization-policy.yaml`
 - For proxy forward-auth services: add a `!Find` entry for the provider to the embedded outpost in `cluster/gitops/security/authentik/configuration/embedded-outpost/embedded-outpost-blueprint.yaml`
 - If this is a new domain: create `namespace.yaml`, `kustomization.yaml`, and `issuers/` if postgres is used
 - If any new `endpoints.netpols.home.arpa/` labels were created: add them to `docs/labels and annotations.md` with key, value (`true`), valid resources (`Pod`), required (`No`), and a description

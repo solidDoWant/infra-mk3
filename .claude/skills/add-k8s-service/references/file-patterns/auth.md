@@ -234,7 +234,7 @@ route:
               value: /outpost.goauthentik.io
 ```
 
-**Enroll the hostname in the Istio `AuthorizationPolicy`** (add only for proxy auth). Edit `cluster/gitops/networking/gateways/ingress/policies/authorization-policy.yaml` and add the service hostname to the `internal-gateway-authentik-auth` policy's `hosts` list:
+**Enroll the hostname in the Istio `AuthorizationPolicy`** (add only for proxy auth). Edit `cluster/gitops/networking/gateways/ingress/policies/authorization-policy.yaml` and add the service hostname to the `internal-gateway-authentik-auth` policy's `hosts` list, both with and without `:*`. Once deployed, check that logged-out requests are redirected to Authentik with both `Host: <hostname>` and `Host: <hostname>:443`:
 
 ```yaml
 apiVersion: security.istio.io/v1
@@ -256,6 +256,7 @@ spec:
               - radarr.${SECRET_PUBLIC_DOMAIN_NAME}
               - sonarr.${SECRET_PUBLIC_DOMAIN_NAME}
               - <service>.${SECRET_PUBLIC_DOMAIN_NAME}   # <-- add the new hostname here
+              - <service>.${SECRET_PUBLIC_DOMAIN_NAME}:*   # <-- required: the Host header may include a port
 ```
 
 **Required secrets:** Same `SECRET_AUTHENTIK_<SERVICE>_DISCORD_ROLE_ID`, but no OIDC client ID/secret needed.
