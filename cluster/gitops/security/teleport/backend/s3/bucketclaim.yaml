@@ -11,7 +11,11 @@ spec:
   bucketName: teleport-audit-sessions
   storageClassName: ssd-replicated-object
   additionalConfig:
-    maxObjects: "10000"
+    # Recordings are kept indefinitely and average ~330 KiB per object, so 10G
+    # holds ~30k of them; the object cap sits above that so size is the limit
+    # that binds. 10000 filled up on 2026-10-17 and every later upload failed
+    # with 403 QuotaExceeded.
+    maxObjects: "100000"
     maxSize: 10G
     # Versioning is enabled out-of-band by the teleport-audit-sessions-versioning
     # HelmRelease — Rook's OBC has no field to enable it (rook/rook#17318). These
