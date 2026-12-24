@@ -16,6 +16,19 @@ spec:
     - to:
         - operation:
             hosts:
+              # Every domain needs two entries, with and without `:*`, because hosts are
+              # matched exactly and the Host header may include a port. See
+              # https://istio.io/latest/docs/ops/best-practices/security/#writing-host-match-policies
+              - jackett.${SECRET_PUBLIC_DOMAIN_NAME}:*
+              - nzbget.${SECRET_PUBLIC_DOMAIN_NAME}:*
+              - qbittorrent.${SECRET_PUBLIC_DOMAIN_NAME}:*
+              - radarr.${SECRET_PUBLIC_DOMAIN_NAME}:*
+              - sonarr.${SECRET_PUBLIC_DOMAIN_NAME}:*
+              - bazarr.${SECRET_PUBLIC_DOMAIN_NAME}:*
+              - houndarr.${SECRET_PUBLIC_DOMAIN_NAME}:*
+              - tekton.${SECRET_PUBLIC_DOMAIN_NAME}:*
+              - konflate.${SECRET_PUBLIC_DOMAIN_NAME}:*
+              - frigate.${SECRET_PUBLIC_DOMAIN_NAME}:*
               # TODO add additional domains here as they are migrated to authentik auth
               - jackett.${SECRET_PUBLIC_DOMAIN_NAME}
               - nzbget.${SECRET_PUBLIC_DOMAIN_NAME}
@@ -27,8 +40,6 @@ spec:
               - tekton.${SECRET_PUBLIC_DOMAIN_NAME}
               - konflate.${SECRET_PUBLIC_DOMAIN_NAME}
               - frigate.${SECRET_PUBLIC_DOMAIN_NAME}
-              # The Host header may include a port, which the entry above doesn't match
-              - frigate.${SECRET_PUBLIC_DOMAIN_NAME}:*
 ...
 # This approach does not work due to https://github.com/istio/api/issues/3569#issuecomment-3344686050
 # # This needs to be in the networking namespace until https://github.com/istio/api/issues/3569 is fixed.
