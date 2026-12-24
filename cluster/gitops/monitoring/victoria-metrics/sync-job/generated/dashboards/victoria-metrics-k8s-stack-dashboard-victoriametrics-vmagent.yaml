@@ -57,7 +57,7 @@ spec:
           },
           {
             "name": "restarts",
-            "expr": "sum((changes(vm_app_start_timestamp{job=~\"$job\",instance=~\"$instance\",cluster=~\"$cluster\"}[$__interval]) > 0) unless on(job,instance,cluster) (vm_app_prev_shutdown_unclean{job=~\"$job\",instance=~\"$instance\",cluster=~\"$cluster\"} == 1)) by(job,instance,cluster)",
+            "expr": "max(vm_app_start_timestamp{job=~\"$job\",instance=~\"$instance\",prev_shutdown_unclean=\"\",cluster=~\"$cluster\"}) by(job,instance,cluster) * 1000",
             "datasource": {
               "type": "prometheus",
               "uid": "$ds"
@@ -65,11 +65,12 @@ spec:
             "enable": true,
             "hide": false,
             "iconColor": "dark-yellow",
-            "textFormat": "{{job}}:{{instance}} restarted"
+            "textFormat": "{{job}}:{{instance}} restarted",
+            "useValueForTime": true
           },
           {
             "name": "unclean restarts",
-            "expr": "sum((changes(vm_app_start_timestamp{job=~\"$job\",instance=~\"$instance\",cluster=~\"$cluster\"}[$__interval]) > 0) and on(job,instance,cluster) (vm_app_prev_shutdown_unclean{job=~\"$job\",instance=~\"$instance\",cluster=~\"$cluster\"} == 1)) by(job,instance,cluster)",
+            "expr": "max(vm_app_start_timestamp{job=~\"$job\",instance=~\"$instance\",prev_shutdown_unclean=\"true\",cluster=~\"$cluster\"}) by(job,instance,cluster) * 1000",
             "datasource": {
               "type": "prometheus",
               "uid": "$ds"
@@ -77,7 +78,8 @@ spec:
             "enable": true,
             "hide": false,
             "iconColor": "red",
-            "textFormat": "{{job}}:{{instance}} restarted after unclean shutdown"
+            "textFormat": "{{job}}:{{instance}} restarted after unclean shutdown",
+            "useValueForTime": true
           }
         ]
       },
