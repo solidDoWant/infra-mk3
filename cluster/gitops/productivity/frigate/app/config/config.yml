@@ -43,6 +43,12 @@ ffmpeg:
     record: preset-record-generic-audio-copy
 
 go2rtc:
+  ffmpeg:
+    # Hand video to go2rtc as MPEG-TS instead of RTSP. The camera sometimes describes the
+    # 4K stream with the 720p stream's header when both are opened at once, and RTSP passes
+    # that on: live view and recordings are then corrupt until the stream restarts. With
+    # MPEG-TS, go2rtc reads the header from the video itself, which is always right.
+    output: "-f mpegts -"
   streams:
     # The camera (HiChip "IPCAM") serves RTSP without credentials.
     # Pulled through ffmpeg, without re-encoding, because the camera's SDP has start
