@@ -1,0 +1,120 @@
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: authentik-frigate-application-blueprint
+  labels:
+    k8s-sidecar.home.arpa/application: authentik
+type: Opaque
+stringData:
+  # Unfortunately this must be a secret (rather than secretGenerator) or Flux will not substitute
+  # values within it
+  authentik-frigate-application-blueprint.yaml: |
+    ---
+    # yaml-language-server: $schema=https://goauthentik.io/blueprints/schema.json
+    version: 1
+    metadata:
+      name: Frigate application
+      labels:
+        blueprints.goauthentik.io/description: Resources for Frigate SSO
+    entries:
+      # Dependencies
+      - model: authentik_blueprints.metaapplyblueprint
+        attrs:
+          identifiers:
+            name: Implicit provider authentication
+          required: true
+      - model: authentik_blueprints.metaapplyblueprint
+        attrs:
+          identifiers:
+            name: Password authentication flow
+          required: true
+      - model: authentik_blueprints.metaapplyblueprint
+        attrs:
+          identifiers:
+            name: Invalidation flow
+          required: true
+      - model: authentik_blueprints.metaapplyblueprint
+        attrs:
+          identifiers:
+            name: Blueprint library
+          required: true
+      # Application
+      - model: authentik_providers_proxy.proxyprovider
+        id: frigate-provider
+        identifiers:
+          name: Frigate
+        attrs:
+          name: Frigate
+          mode: forward_single
+          external_host: https://frigate.${SECRET_PUBLIC_DOMAIN_NAME}
+          intercept_header_auth: true
+          authentication_flow:
+            !Find [authentik_flows.flow, [slug, password-authentication-flow]]
+          authorization_flow:
+            !Find [authentik_flows.flow, [slug, implicit-authorization-flow]]
+          invalidation_flow: !Find [authentik_flows.flow, [slug, invalidation-flow]]
+          # Long-lived to avoid mid-session proxy-cookie renewal, which breaks the
+          # SPA's XHR/SignalR traffic via CORS on stock authentik (no PR #17233).
+          # Renewal then happens on a normal page load instead.
+          access_token_validity: days=7
+          refresh_token_validity: days=30
+          property_mappings:
+            - !Find [
+                authentik_providers_oauth2.scopemapping,
+                [name, "authentik default OAuth Mapping: Application Entitlements"],
+              ]
+            - !Find [
+                authentik_providers_oauth2.scopemapping,
+                [name, "authentik default OAuth Mapping: OpenID 'email'"],
+              ]
+            - !Find [
+                authentik_providers_oauth2.scopemapping,
+                [name, "authentik default OAuth Mapping: OpenID 'openid'"],
+              ]
+            - !Find [
+                authentik_providers_oauth2.scopemapping,
+                [name, "authentik default OAuth Mapping: OpenID 'profile'"],
+              ]
+            - !Find [
+                authentik_providers_oauth2.scopemapping,
+                [name, "authentik default OAuth Mapping: Proxy outpost reduced"],
+              ]
+      - model: authentik_core.application
+        id: frigate-application
+        identifiers:
+          slug: frigate
+        attrs:
+          name: Frigate
+          slug: frigate
+          group: Productivity access
+          provider: !KeyOf frigate-provider
+          policy_engine_mode: any
+          meta_launch_url: https://frigate.${SECRET_PUBLIC_DOMAIN_NAME}
+          # icon: # TODO
+      # Groups. Frigate maps these names to its roles, see ./config/config.yml.
+      - model: authentik_core.group
+        id: frigate-users-group
+        identifiers:
+          name: Frigate users
+        attrs:
+          attributes:
+            discord_role_id: "${SECRET_AUTHENTIK_FRIGATE_USER_DISCORD_ROLE_ID}"
+      - model: authentik_core.group
+        id: frigate-admins-group
+        identifiers:
+          name: Frigate admins
+        attrs:
+          attributes:
+            discord_role_id: "${SECRET_AUTHENTIK_FRIGATE_ADMIN_DISCORD_ROLE_ID}"
+      # Both groups may launch the application (policy_engine_mode: any).
+      - model: authentik_policies.policybinding
+        identifiers:
+          order: 0
+          group: !KeyOf frigate-users-group
+          target: !KeyOf frigate-application
+      - model: authentik_policies.policybinding
+        identifiers:
+          order: 1
+          group: !KeyOf frigate-admins-group
+          target: !KeyOf frigate-application

@@ -1,0 +1,196 @@
+---
+# yaml-language-server: $schema=https://raw.githubusercontent.com/bjw-s/helm-charts/main/charts/other/app-template/schemas/helmrelease-helm-v2.schema.json
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: frigate
+spec:
+  interval: 5m
+  chart:
+    kind: OCIRepository
+    spec:
+      interval: 1h
+      url: oci://ghcr.io/bjw-s-labs/helm/app-template
+      ref:
+        tag: 5.4.0
+        digest: sha256:40269a78a91c82d942218a170e0f45060623566284e265e03562506287a884c1
+      verify:
+        provider: cosign
+        matchOIDCIdentity:
+          - issuer: ^https://token\.actions\.githubusercontent\.com$
+            subject: ^https://github\.com/bjw-s-labs/helm-charts/\.github/workflows/chart-release-steps\.yaml@refs/.+$
+  values:
+    controllers:
+      frigate:
+        # Frigate only supports SQLite, so two instances must never run at once. A
+        # StatefulSet starts a replacement only once the old pod is completely gone. A
+        # Deployment doesn't, even with `strategy: Recreate`, when a pod is deleted or
+        # evicted. The config volume is also ReadWriteOncePod.
+        type: statefulset
+        replicas: 1
+        containers:
+          frigate:
+            image:
+              repository: ghcr.io/blakeblackshear/frigate
+              tag: 0.18.4@sha256:8fb6d291e58e6ace8bf597a88090b54a4227f01f52573f3c7aec421e3de9821b
+            env:
+              FRIGATE_ONVIF_USER:
+                secretKeyRef:
+                  name: frigate-onvif
+                  key: username
+              FRIGATE_ONVIF_PASSWORD:
+                secretKeyRef:
+                  name: frigate-onvif
+                  key: password
+            ports:
+              # Uses the Authentik headers
+              - name: web
+                containerPort: &web_port 8971
+              # No authentication, every caller is an admin. For probes and metrics only.
+              - name: internal
+                containerPort: &internal_port 5000
+            probes:
+              liveness: &probe
+                enabled: true
+                type: HTTP
+                port: internal
+                path: /api/version
+                spec:
+                  periodSeconds: 15
+                  timeoutSeconds: 5
+                  failureThreshold: 4
+              readiness: *probe
+              startup:
+                enabled: true
+                type: HTTP
+                port: internal
+                path: /api/version
+                spec:
+                  # 5 minutes, the same as the image's own healthcheck
+                  periodSeconds: 5
+                  timeoutSeconds: 5
+                  failureThreshold: 60
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop:
+                  - ALL
+                add:
+                  # The init scripts chown and chmod the log directories, and run the
+                  # loggers as "nobody"
+                  - CHOWN
+                  - FOWNER
+                  - SETGID
+                  - SETUID
+                  # The NFS volume's root belongs to the democratic-csi user
+                  - DAC_OVERRIDE
+            resources:
+              requests:
+                cpu: 500m
+                # Includes what is stored in the shm and cache volumes
+                memory: &memory 2Gi
+              limits:
+                memory: *memory
+        pod:
+          annotations:
+            # k8tz's timezone mounts stop Debian-based images from starting under kata.
+            # The web UI uses the browser's timezone.
+            k8tz.io/inject: "false"
+    defaultPodOptions:
+      # Frigate 0.18's image has to run as root with a writable root filesystem: its
+      # startup scripts write the nginx config, certificates and log directories. Kata
+      # confines that root to a VM. User namespaces would too, but not with NFS volumes.
+      # TODO run as non-root with a read-only root filesystem, and drop kata, once a
+      # release supports it (https://github.com/blakeblackshear/frigate/blob/dev/docs/docs/configuration/non_root.md)
+      runtimeClassName: kata
+      dnsConfig:
+        options:
+          - name: ndots
+            value: "1"
+      terminationGracePeriodSeconds: 60
+    persistence:
+      # The SQLite database, which must not be on NFS
+      config:
+        type: persistentVolumeClaim
+        storageClass: ssd-replicated-3x
+        accessMode: ReadWriteOncePod
+        size: 5Gi
+        advancedMounts:
+          frigate:
+            frigate:
+              - path: /config
+      # Recordings. Frigate deletes the oldest ones when this is nearly full.
+      # Not backed up.
+      media:
+        type: persistentVolumeClaim
+        storageClass: zfs-generic-nfs
+        accessMode: ReadWriteOnce
+        size: 1Ti
+        advancedMounts:
+          frigate:
+            frigate:
+              - path: /media/frigate
+      # Generated by ./config/kustomization.yaml from config.yml
+      config-file:
+        type: configMap
+        name: frigate-config
+        defaultMode: 0444
+        advancedMounts:
+          frigate:
+            frigate:
+              - path: /config/config.yml
+                subPath: config.yml
+                readOnly: true
+      # Decoded frames. One 720p camera needs about 170Mi.
+      shm:
+        type: emptyDir
+        medium: Memory
+        sizeLimit: 256Mi
+        advancedMounts:
+          frigate:
+            frigate:
+              - path: /dev/shm
+      # Recording segments, before they're moved to the media volume
+      cache:
+        type: emptyDir
+        medium: Memory
+        sizeLimit: 256Mi
+        advancedMounts:
+          frigate:
+            frigate:
+              - path: /tmp/cache
+    service:
+      frigate:
+        controller: frigate
+        ports:
+          web:
+            port: *web_port
+            primary: true
+          internal:
+            port: *internal_port
+    serviceMonitor:
+      frigate:
+        serviceName: frigate
+        endpoints:
+          - port: internal
+            path: /api/metrics
+    route:
+      frigate:
+        hostnames:
+          - frigate.${SECRET_PUBLIC_DOMAIN_NAME}
+        parentRefs:
+          - name: internal-gateway
+            namespace: networking
+        rules:
+          - backendRefs:
+              - identifier: frigate
+                port: *web_port
+          # Send auth requests to the Authentik outpost (proxy forward-auth)
+          - backendRefs:
+              - name: authentik-server
+                namespace: security
+                port: 80
+            matches:
+              - path:
+                  type: PathPrefix
+                  value: /outpost.goauthentik.io

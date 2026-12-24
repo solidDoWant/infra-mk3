@@ -1,0 +1,44 @@
+---
+# yaml-language-server: $schema=https://raw.githubusercontent.com/bjw-s/helm-charts/main/charts/other/app-template/schemas/helmrelease-helm-v2.schema.json
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: frigate-backup
+spec:
+  interval: 5m
+  chart:
+    kind: OCIRepository
+    spec:
+      interval: 1h
+      url: oci://ghcr.io/soliddowant/charts/dr-job
+      ref:
+        tag: 0.0.24
+        digest: sha256:b264448b500711f531236efbf22c070b10d0cd82c10deacebe30716308106f3f
+  values:
+    resources:
+      controllers:
+        backup-tool:
+          containers:
+            backup-tool:
+              # The chart passes this to the pods the tool starts (BACKUP_TOOL_IMAGE).
+              image:
+                repository: ghcr.io/soliddowant/backup-tool
+                tag: 0.0.24@sha256:b7cb8b70804a6347c7dee5cf7c4d027596ae5425436e096debeb8a5eac183826
+    jobConfig:
+      drType: generic
+      drAction: backup
+      cronjob:
+        schedule: "30 2 * * *" # Staggered to avoid concurrent snapshots on the shared zfs-generic-nfs provisioner
+      configFile:
+        backupName: frigate-backup
+        backupVolume:
+          storageClass: zfs-generic-nfs # Backed by storage server
+          size: 1Gi
+        files:
+          # Frigate's database. The recordings aren't backed up.
+          - name: config
+            pvc: frigate-config
+            snapshotClass: ssd-replicated-3x-block
+            exclude:
+              - glob: lost+found
+              - glob: model_cache

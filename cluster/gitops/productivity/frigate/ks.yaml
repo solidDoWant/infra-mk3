@@ -1,0 +1,52 @@
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  namespace: flux-system
+  name: &app_name frigate
+spec:
+  targetNamespace: productivity
+  commonMetadata:
+    labels:
+      app.kubernetes.io/name: *app_name
+  interval: 5m
+  path: /cluster/gitops/productivity/frigate/app
+  prune: true
+  sourceRef:
+    kind: GitRepository
+    name: infra-mk3
+  wait: true
+  dependsOn:
+    - name: prometheus-crds
+    - name: gateway-crds
+    - name: grafana-crds
+    # The database volume
+    - name: rook-ceph-cluster
+    # The recordings volume
+    - name: democratic-csi-zfs-generic-nfs
+    # Provides the `kata` RuntimeClass the pod is pinned to.
+    - name: kata-containers-runtime
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  namespace: flux-system
+  name: &app_name frigate-backup
+spec:
+  targetNamespace: productivity
+  commonMetadata:
+    labels:
+      app.kubernetes.io/name: *app_name
+  interval: 5m
+  path: /cluster/gitops/productivity/frigate/backup
+  prune: true
+  sourceRef:
+    kind: GitRepository
+    name: infra-mk3
+  wait: true
+  dependsOn:
+    # Creates the PVC that is snapshotted.
+    - name: frigate
+    - name: volume-snapshot-crds
+    - name: rook-ceph-cluster
+    - name: democratic-csi-zfs-generic-nfs
