@@ -45,12 +45,15 @@ ffmpeg:
 go2rtc:
   streams:
     # The camera (HiChip "IPCAM") serves RTSP without credentials.
+    # Pulled through ffmpeg, without re-encoding, because the camera's SDP has start
+    # codes in its H.265 parameter sets. go2rtc copies them into the MP4 header as is,
+    # and browsers then can't play the live view.
     # 3840x2160 H.265
     tortoise_habitat:
-      - rtsp://10.6.1.130:554/11
+      - ffmpeg:rtsp://10.6.1.130:554/11#video=copy
     # 1280x720 H.265
     tortoise_habitat_sub:
-      - rtsp://10.6.1.130:554/12
+      - ffmpeg:rtsp://10.6.1.130:554/12#video=copy
 
 cameras:
   tortoise_habitat:
