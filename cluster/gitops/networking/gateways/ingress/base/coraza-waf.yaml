@@ -62,6 +62,12 @@ spec:
       # so keep that header out of every rule (and so out of the WAF's logs).
       SecRule REQUEST_HEADERS:Host "@streq vault-sync.${SECRET_PUBLIC_DOMAIN_NAME}" \
         "id:1006,phase:1,pass,nolog,setvar:'tx.allowed_request_content_type=|application/proto| |application/connect+proto| |application/json|',ctl:requestBodyAccess=Off,ctl:ruleRemoveTargetById=1-999999;REQUEST_HEADERS:sec-websocket-protocol"
+      # Immich bodies are mostly photo and video uploads, far over the body buffer.
+      # Authentik checks the login before anything reaches Immich. The mobile app
+      # sends its gateway password in Authorization, so keep that header out of
+      # every rule (and so out of the WAF's logs).
+      SecRule REQUEST_HEADERS:Host "@streq immich.${SECRET_PUBLIC_DOMAIN_NAME}" \
+        "id:1007,phase:1,pass,nolog,ctl:requestBodyAccess=Off,ctl:ruleRemoveTargetById=1-999999;REQUEST_HEADERS:authorization"
       # Pipelines-as-Code (ci/tekton) webhook, for every repository the GitHub
       # App is installed on. Pipelines-as-Code on its own also runs CI for
       # collaborators, org members and OWNERS-file entries, and lets them

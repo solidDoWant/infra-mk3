@@ -152,3 +152,100 @@ stringData:
           order: 1
           group: !KeyOf immich-admins-group
           target: !KeyOf immich-application
+      # Login check at the external gateway, for access from the internet. Immich's own
+      # login (above) still runs after it. An application has a single provider, so this
+      # needs a second application.
+      - model: authentik_providers_proxy.proxyprovider
+        id: immich-external-provider
+        identifiers:
+          name: Immich external access
+        attrs:
+          name: Immich external access
+          mode: forward_single
+          external_host: https://immich.${SECRET_PUBLIC_DOMAIN_NAME}
+          # The mobile app can't follow the login redirect. It sends the service account's
+          # credentials (below) in the Authorization header instead.
+          intercept_header_auth: true
+          authentication_flow:
+            !Find [authentik_flows.flow, [slug, password-authentication-flow]]
+          authorization_flow:
+            !Find [authentik_flows.flow, [slug, implicit-authorization-flow]]
+          invalidation_flow: !Find [authentik_flows.flow, [slug, invalidation-flow]]
+          # Long-lived, because renewing the proxy cookie mid-session breaks the
+          # requests of single-page apps. Renewal then happens on a normal page load.
+          access_token_validity: days=7
+          refresh_token_validity: days=30
+          property_mappings:
+            - !Find [
+                authentik_providers_oauth2.scopemapping,
+                [name, "authentik default OAuth Mapping: Application Entitlements"],
+              ]
+            - !Find [
+                authentik_providers_oauth2.scopemapping,
+                [name, "authentik default OAuth Mapping: OpenID 'email'"],
+              ]
+            - !Find [
+                authentik_providers_oauth2.scopemapping,
+                [name, "authentik default OAuth Mapping: OpenID 'openid'"],
+              ]
+            - !Find [
+                authentik_providers_oauth2.scopemapping,
+                [name, "authentik default OAuth Mapping: OpenID 'profile'"],
+              ]
+            - !Find [
+                authentik_providers_oauth2.scopemapping,
+                [name, "authentik default OAuth Mapping: Proxy outpost reduced"],
+              ]
+      - model: authentik_core.application
+        id: immich-external-application
+        identifiers:
+          slug: immich-external
+        attrs:
+          name: Immich external access
+          slug: immich-external
+          group: Productivity access
+          provider: !KeyOf immich-external-provider
+          policy_engine_mode: any
+          # Hidden from the app list, which already has Immich
+          meta_launch_url: blank://blank
+      # Shared by every copy of the mobile app, only to get past the gateway. Users still
+      # log in to Immich as themselves. Keep it out of the "Immich users" and "Immich
+      # admins" groups, or it could log in to Immich too.
+      - model: authentik_core.group
+        id: immich-external-app-group
+        identifiers:
+          name: Immich mobile app gateway access
+      - model: authentik_core.user
+        id: immich-external-app-user
+        identifiers:
+          username: immich-mobile-app
+        attrs:
+          name: Immich mobile app gateway access
+          type: service_account
+          path: goauthentik.io/service-accounts
+          groups:
+            - !KeyOf immich-external-app-group
+      - model: authentik_core.token
+        identifiers:
+          identifier: immich-mobile-app-gateway-access
+        attrs:
+          description: Lets the Immich mobile app through the external gateway
+          intent: app_password
+          user: !KeyOf immich-external-app-user
+          key: "${SECRET_IMMICH_MOBILE_APP_GATEWAY_PASSWORD}"
+          expiring: false
+      - model: authentik_policies.policybinding
+        identifiers:
+          order: 0
+          group: !KeyOf immich-users-group
+          target: !KeyOf immich-external-application
+      - model: authentik_policies.policybinding
+        identifiers:
+          order: 1
+          group: !KeyOf immich-admins-group
+          target: !KeyOf immich-external-application
+      - model: authentik_policies.policybinding
+        identifiers:
+          order: 2
+          group: !KeyOf immich-external-app-group
+          target: !KeyOf immich-external-application

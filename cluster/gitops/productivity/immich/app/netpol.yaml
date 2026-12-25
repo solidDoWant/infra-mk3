@@ -85,6 +85,11 @@ specs:
               io.kubernetes.pod.namespace: networking
               app.kubernetes.io/name: ingress-gateways
               gateway.networking.k8s.io/gateway-name: internal-gateway
+          # The same from the external gateway, which requires a login first
+          - matchLabels:
+              io.kubernetes.pod.namespace: networking
+              app.kubernetes.io/name: ingress-gateways
+              gateway.networking.k8s.io/gateway-name: external-gateway
           # immich-stack daily cronjob calls the API to create photo stacks.
           - matchLabels:
               app.kubernetes.io/name: immich-stack
