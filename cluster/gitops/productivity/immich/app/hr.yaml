@@ -143,6 +143,8 @@ spec:
         pod:
           labels:
             endpoints.netpols.home.arpa/oidc-querier: "true"
+            # External gateway egress allow. The pod's own netpol limits this to the web port.
+            endpoints.netpols.home.arpa/external-ingress-enabled: "true"
             # Calls machine-learning through the KEDA HTTP add-on interceptor.
             endpoints.netpols.home.arpa/scale-from-zero-client: "true"
 
