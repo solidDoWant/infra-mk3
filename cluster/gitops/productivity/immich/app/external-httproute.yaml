@@ -1,0 +1,43 @@
+---
+# Access from the internet. Authentik checks the login at the gateway, before anything
+# reaches Immich. That check is not here: the host must stay listed for the external
+# gateway in networking/gateways/ingress/policies/authorization-policy.yaml.
+# Immich's own login then runs as usual.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: immich-external
+  labels:
+    external-dns.home.arpa/publish: "true"
+spec:
+  hostnames:
+    - immich.${SECRET_PUBLIC_DOMAIN_NAME}
+  parentRefs:
+    - name: external-gateway
+      namespace: networking
+  rules:
+    - backendRefs:
+        - name: immich-server
+          port: 2283
+      filters:
+        # The mobile app's gateway credentials, which Immich has no use for
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            remove:
+              - Authorization
+        # Cloudflare caches images and videos by default, and would then serve them
+        # without a login. Browsers and the app may still cache them.
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: Cloudflare-CDN-Cache-Control
+                value: no-store
+    # Send auth requests to the Authentik outpost (proxy forward-auth)
+    - backendRefs:
+        - name: authentik-server
+          namespace: security
+          port: 80
+      matches:
+        - path:
+            type: PathPrefix
+            value: /outpost.goauthentik.io
