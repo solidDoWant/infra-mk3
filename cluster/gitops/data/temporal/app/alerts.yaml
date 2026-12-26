@@ -138,3 +138,32 @@ spec:
             description: |
               The oldest {{ $labels.task_type }} task on {{ $labels.exported_namespace }}/{{ $labels.taskqueue }}
               has waited {{ $value | humanizeDuration }}. Its workers are missing, stuck or saturated.
+
+    - name: temporal-schedules
+      rules:
+        # A schedule is itself a workflow that sleeps on a timer. If a database
+        # failover loses the write that completes a timer, the schedule never
+        # wakes again, and nothing fails or queues, so no other alert sees it.
+        # The trace-ingest schedule starts every 5m and skips a start while the
+        # previous pass runs, so an hour without one is not normal.
+        #
+        # `or vector(0)` is needed: the counter is only exported after the first
+        # start, so it is absent after a restart of Temporal's worker service.
+        # This also fires when the schedule is paused or its metrics are lost.
+        - alert: TemporalScheduleStopped
+          expr: |
+            (
+              sum(increase(schedule_action_success{exported_namespace="insurgency_mapgen"}[1h]))
+              or vector(0)
+            ) < 1
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: Temporal schedule trace-ingest has stopped starting workflows
+            description: |
+              No scheduled workflow has started in Temporal namespace insurgency-mapgen
+              for over an hour. First check that the schedule is not paused and that
+              Temporal's worker service is up. If it is stuck on a lost timer, run this
+              in the temporal-admintools pod:
+              tdbg -n insurgency-mapgen execution refresh-tasks --workflow-id temporal-sys-scheduler:trace-ingest
