@@ -73,7 +73,7 @@ COPY --from=ghcr.io/wagoodman/dive:v0.13.1@sha256:f1886e6c32c094fc41a623c1989f5c
 COPY --from=ghcr.io/siderolabs/talosctl:v1.14.5@sha256:0b852e35c1f513ee5eacc22183d6193486012420569fde39fcd5260c51938443 /talosctl /usr/local/bin/talosctl
 
 # topf
-COPY --from=ghcr.io/postfinance/topf:v0.6.2@sha256:745b33c5f900df7cd9885557a037fcc5471b167b1fc20046385639112e3e6deb /usr/local/bin/topf /usr/local/bin/topf
+COPY --from=ghcr.io/postfinance/topf:v0.7.0@sha256:3aa1cee1d4ab86f648d6e9ecd4497d83d746e116d0ca9757488ead3993617502 /usr/local/bin/topf /usr/local/bin/topf
 
 # helmfile
 COPY --from=ghcr.io/helmfile/helmfile:v1.9.0@sha256:0f1c3ff4f6b38f4403a80963ef2bb13e0910af029125647926f5d4234fd2cfb5 /usr/local/bin/helmfile /usr/local/bin/helmfile
