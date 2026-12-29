@@ -1,8 +1,16 @@
 ---
 # This should really be converted to a plugin at some point
-- name: Run command over SSH # noqa risky-shell-pipe no-changed-when
+- name: Print commands instead of running them
+  ansible.builtin.debug:
+    msg: "{{ sx6036_commands }}"
+  when: sx6036_print_only and sx6036_configure_terminal
+
+- name: Run command over SSH # noqa risky-shell-pipe
   delegate_to: localhost
   register: command
+  when: not (sx6036_print_only and sx6036_configure_terminal)
+  # Only configuration sessions change anything.
+  changed_when: sx6036_configure_terminal
   environment:
     SSHPASS: "{{ ansible_password }}"
   vars:
@@ -16,6 +24,7 @@
     slash_regex_replacement: >-
       \\\\
   ansible.builtin.shell: >-
+    {{ ("timeout " ~ sx6036_timeout) if sx6036_timeout | int > 0 }}
     {{ "sshpass -e" if ansible_password is defined }}
     ssh{{ (" " ~ ansible_ssh_common_args) if ansible_ssh_common_args is defined }}
     {{ ("%s@" | format(ansible_user|string)) if ansible_user is defined }}{{ inventory_hostname }}
@@ -32,7 +41,19 @@
       map("regex_replace", "^(.*)$", '"\1"') |
       join(" ")
     }}'
+- name: Fail on CLI errors
+  ansible.builtin.fail:
+    msg: |-
+      The switch rejected a command:
+      {{ command.stdout_lines | select("match", "^%") | join("\n") }}
+      Commands sent: {{ sx6036_commands }}
+  when:
+    - sx6036_fail_on_error
+    - command is not skipped
+    - command.stdout_lines | select("match", "^%") | list | length > 0
+
 - name: Set output
+  when: command is not skipped
   vars:
     first_line_regex: >-
       ^(?:.|\n)*?(.*?>)

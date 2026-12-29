@@ -3,3 +3,13 @@ sx6036_commands: []
 sx6036_configure_terminal: true
 sx6036_save: "{{ sx6036_configure_terminal }}"
 output_var: command_output
+# Opt-in safety settings. The defaults keep the old behaviour for existing callers.
+# Seconds before the SSH session is killed. A rejected command can leave the
+# CLI waiting instead of returning, so callers that must not hang set this.
+sx6036_timeout: 0
+# Fail when the CLI prints an error ("% ..."). The CLI exits 0 either way.
+sx6036_fail_on_error: false
+# Print configuration commands instead of sending them. Read-only calls
+# (sx6036_configure_terminal false) still run, so playbooks can dry-run their
+# checks against the live switch.
+sx6036_print_only: false
