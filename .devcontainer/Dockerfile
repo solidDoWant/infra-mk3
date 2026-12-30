@@ -76,7 +76,7 @@ COPY --from=ghcr.io/siderolabs/talosctl:v1.14.5@sha256:0b852e35c1f513ee5eacc2218
 COPY --from=ghcr.io/postfinance/topf:v0.6.2@sha256:745b33c5f900df7cd9885557a037fcc5471b167b1fc20046385639112e3e6deb /usr/local/bin/topf /usr/local/bin/topf
 
 # helmfile
-COPY --from=ghcr.io/helmfile/helmfile:v1.9.0@sha256:0f1c3ff4f6b38f4403a80963ef2bb13e0910af029125647926f5d4234fd2cfb5 /usr/local/bin/helmfile /usr/local/bin/helmfile
+COPY --from=ghcr.io/helmfile/helmfile:v1.10.0@sha256:46f772619eeadf4a587be88b3e767a5ef1857da103695921482bbf2bc89fca94 /usr/local/bin/helmfile /usr/local/bin/helmfile
 
 # kubectl
 COPY --from=registry.k8s.io/kubectl:v1.37.4@sha256:ffa73f706fa1bd37dee6b5300670334b0275a8754ac263f7623b1ff51e219c21 /bin/kubectl /usr/local/bin/kubectl
