@@ -185,11 +185,15 @@ spec:
         repository: ghcr.io/goharbor/trivy-adapter-photon
         tag: v2.16.0@sha256:36ab1b63ba2ac230e7f9f5d2725fe999a27b1fc270b7b5ae1419fd8f46b0b969
       replicas: 2
+      # A scan needs more than 256Mi. A killed adapter loses the scans queued for
+      # it, and jobservice waits for their reports until they expire (1h).
+      # 1Gi is the chart's default limit. Each replica runs one scan at a time.
       resources:
         requests:
-          memory: 256Mi
+          memory: &trivy_memory 1Gi
         limits:
-          memory: 256Mi
+          cpu: null
+          memory: *trivy_memory
       ignoreUnfixed: true
       initContainers:
         - <<: *envoy_sidecar
