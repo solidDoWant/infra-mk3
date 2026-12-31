@@ -95,6 +95,24 @@ if [ -x /opt/registrygate/docker-credential-registrygate ]; then
 	cp /var/run/secrets/registrygate/token "$pod/token"
 fi
 if [ -f "${HOME:-/nonexistent}/.docker/config.json" ]; then cp "$HOME/.docker/config.json" "$pod/docker-config.json"; fi
+s3_cache_dir="${CI_S3_CACHE_DIR:-/var/run/ci-s3-cache}"
+if [ -r "$s3_cache_dir/config/BUCKET_NAME" ] && [ -r "$s3_cache_dir/config/BUCKET_HOST" ] \
+	&& [ -r "$s3_cache_dir/secret/AWS_ACCESS_KEY_ID" ] && [ -r "$s3_cache_dir/secret/AWS_SECRET_ACCESS_KEY" ]; then
+	s3_host=$(tr -d '\r\n' <"$s3_cache_dir/config/BUCKET_HOST")
+	s3_port=$(tr -d '\r\n' <"$s3_cache_dir/config/BUCKET_PORT" 2>/dev/null || echo 443)
+	s3_bucket=$(tr -d '\r\n' <"$s3_cache_dir/config/BUCKET_NAME")
+	s3_region=$(tr -d '\r\n' <"$s3_cache_dir/config/BUCKET_REGION" 2>/dev/null || true)
+	s3_access_key=$(tr -d '\r\n' <"$s3_cache_dir/secret/AWS_ACCESS_KEY_ID")
+	s3_secret_key=$(tr -d '\r\n' <"$s3_cache_dir/secret/AWS_SECRET_ACCESS_KEY")
+	(
+		umask 077
+		printf 'CI_S3_CACHE_ENDPOINT=https://%s:%s\n' "$s3_host" "${s3_port:-443}"
+		printf 'CI_S3_CACHE_BUCKET=%s\n' "$s3_bucket"
+		printf 'CI_S3_CACHE_REGION=%s\n' "${s3_region:-us-east-1}"
+		printf 'CI_S3_CACHE_ACCESS_KEY_ID=%s\n' "$s3_access_key"
+		printf 'CI_S3_CACHE_SECRET_ACCESS_KEY=%s\n' "$s3_secret_key"
+	) >"$pod/s3-cache.env"
+fi
 
 ci_tools() {
 	docker run --rm --network host -v "$WS:$WS" -w "$src" \

@@ -82,3 +82,9 @@ spec:
       promoteIntervalSeconds: 10800
       registrygate:
         harborHost: harbor.${SECRET_PUBLIC_DOMAIN_NAME}
+    # Shared Ceph RGW S3 bucket for content-addressed JAX/XLA compilation caches
+    # across PR re-runs and master builds (bounded by 14-day object TTL and 50G cap).
+    s3Cache:
+      enabled: true
+      maxSize: 50G
+      expireDays: 14
