@@ -241,3 +241,16 @@ harbor:
     keepLatestPushed: 10
     keepPulledWithinDays: 30
     schedule: "0 0 3 * * *"
+# Optional Ceph RGW S3 bucket for cross-run CI compilation caches (e.g. JAX/XLA).
+# Provisioned in ci-<name> so Rook creates ConfigMap and Secret `ci-s3-cache`
+# directly in the project namespace; the shared `docker` Task mounts them
+# optionally and ci-tools forwards them as CI_S3_CACHE_* to stage containers.
+s3Cache:
+  enabled: false
+  # Fixed bucket name; empty defaults to ci-<name>-cache.
+  bucketName: ""
+  storageClassName: ssd-replicated-object
+  maxObjects: "50000"
+  maxSize: 50G
+  # Automatic expiration of cached objects via RGW bucket lifecycle.
+  expireDays: 14

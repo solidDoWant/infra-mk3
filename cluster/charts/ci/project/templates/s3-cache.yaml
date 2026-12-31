@@ -1,0 +1,38 @@
+{{- if .Values.s3Cache.enabled }}
+---
+# Dedicated Ceph RGW S3 bucket for cross-run CI compilation caches (e.g. JAX/XLA).
+# Rook creates ConfigMap and Secret `ci-s3-cache` in this namespace, which the
+# shared `docker` Task mounts optionally and ci-tools forwards to stage containers.
+apiVersion: objectbucket.io/v1alpha1
+kind: ObjectBucketClaim
+metadata:
+  name: ci-s3-cache
+  namespace: {{ include "ci-project.namespace" . }}
+spec:
+  bucketName: {{ .Values.s3Cache.bucketName | default (printf "ci-%s-cache" .Values.name) }}
+  storageClassName: {{ .Values.s3Cache.storageClassName }}
+  additionalConfig:
+    maxObjects: {{ .Values.s3Cache.maxObjects | quote }}
+    maxSize: {{ .Values.s3Cache.maxSize | quote }}
+    bucketLifecycle: |
+      {
+        "Rules": [
+          {
+            "ID": "AbortIncompleteMultipartUploads",
+            "Status": "Enabled",
+            "Prefix": "",
+            "AbortIncompleteMultipartUpload": {
+              "DaysAfterInitiation": 1
+            }
+          },
+          {
+            "ID": "ExpireCacheObjects",
+            "Status": "Enabled",
+            "Prefix": "",
+            "Expiration": {
+              "Days": {{ int .Values.s3Cache.expireDays }}
+            }
+          }
+        ]
+      }
+{{- end }}

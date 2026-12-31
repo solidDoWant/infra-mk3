@@ -66,4 +66,31 @@ expect_stopped pull_request git "the checkout"
 expect_stopped push docker "ci-stages"
 expect_stopped release docker "ci-release"
 
+# Optional Ceph RGW S3 cache config/secret is staged into $WS/ci/pod/s3-cache.env.
+rm -rf "$dir/ws" "$dir/s3"
+mkdir -p "$dir/ws" "$dir/s3/config" "$dir/s3/secret"
+printf 's3.example.com\n' >"$dir/s3/config/BUCKET_HOST"
+printf '443\n' >"$dir/s3/config/BUCKET_PORT"
+printf 'ci-demo-cache\n' >"$dir/s3/config/BUCKET_NAME"
+printf 'us-east-1\n' >"$dir/s3/config/BUCKET_REGION"
+printf 'AKIA_TEST\n' >"$dir/s3/secret/AWS_ACCESS_KEY_ID"
+printf 'SECRET_TEST\n' >"$dir/s3/secret/AWS_SECRET_ACCESS_KEY"
+RESULT="[$passed]" WS="$dir/ws" CI_S3_CACHE_DIR="$dir/s3" PATH="$dir/bin:$PATH" \
+	CI_TOOLS_IMAGE=i REPO_URL=u REVISION=r CI_REPO=o/n DOCKER_TASK_OUTPUT="$dir/ws/output" \
+	sh lib/tekton-step.sh pull_request >"$dir/out.log" 2>&1 || true
+expected_env="CI_S3_CACHE_ENDPOINT=https://s3.example.com:443
+CI_S3_CACHE_BUCKET=ci-demo-cache
+CI_S3_CACHE_REGION=us-east-1
+CI_S3_CACHE_ACCESS_KEY_ID=AKIA_TEST
+CI_S3_CACHE_SECRET_ACCESS_KEY=SECRET_TEST"
+actual_env=$(cat "$dir/ws/ci/pod/s3-cache.env")
+[ "$actual_env" = "$expected_env" ] || { echo "tekton-step_test.sh: unexpected s3-cache.env: $actual_env" >&2; exit 1; }
+# Without the mounted S3 cache, no s3-cache.env file is created.
+rm -rf "$dir/ws"
+mkdir -p "$dir/ws"
+RESULT="[$passed]" WS="$dir/ws" CI_S3_CACHE_DIR="$dir/missing" PATH="$dir/bin:$PATH" \
+	CI_TOOLS_IMAGE=i REPO_URL=u REVISION=r CI_REPO=o/n DOCKER_TASK_OUTPUT="$dir/ws/output" \
+	sh lib/tekton-step.sh pull_request >"$dir/out.log" 2>&1 || true
+[ ! -e "$dir/ws/ci/pod/s3-cache.env" ] || { echo "tekton-step_test.sh: unexpected s3-cache.env when disabled" >&2; exit 1; }
+
 echo "tekton-step_test.sh: ok"

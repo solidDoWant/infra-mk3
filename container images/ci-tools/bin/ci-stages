@@ -144,6 +144,11 @@ if [ -x "$pod/docker-credential-registrygate" ]; then
 	cp "$pod/token" "$ci/token"
 fi
 if [ -f "$pod/docker-config.json" ]; then cp "$pod/docker-config.json" "$ci/docker/config.json"; fi
+s3_cache_args=()
+if [ -f "$pod/s3-cache.env" ]; then
+	(umask 077 && cp "$pod/s3-cache.env" "$ci/s3-cache.env")
+	s3_cache_args=(--env-file "$ci/s3-cache.env")
+fi
 cp "$lib/stage-env.sh" "$lib/github-api-check.py" "$lib/github_https.py" "$ci/tools/"
 # The CI image's build pulls its base image through registrygate too, so it
 # needs the same credentials (without them, pulls of images missing from the
@@ -351,7 +356,7 @@ stage_container() {
 		-e CI_REPO="$CI_REPO" -e CI_EVENT="$event" -e CI_PUSH_RUN="${CI_PUSH_RUN:-}" -e CI_PR_LABELS="${CI_PR_LABELS:-}" \
 		-e CI_WITH_EXIT_FILE="${CI_WITH_EXIT_FILE:-}" -e CI_WITH_LOG="${CI_WITH_LOG:-}" \
 		-e CI_SHARED_DIR="$shared" \
-		"${env_args[@]}" "${kvm_args[@]}" -e STAGE_COMMAND="$cmd" -e CI_TOOLS_DIR="$ci/tools" \
+		"${env_args[@]}" "${kvm_args[@]}" "${s3_cache_args[@]}" -e STAGE_COMMAND="$cmd" -e CI_TOOLS_DIR="$ci/tools" \
 		-e STAGE_TABLE_FILE="$out/$name.table" \
 		"$image" bash -c '
 			source /etc/devshell.sh

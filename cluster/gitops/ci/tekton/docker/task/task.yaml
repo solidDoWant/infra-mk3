@@ -160,6 +160,16 @@ spec:
       configMap:
         name: registrygate-ca
         optional: true
+    # Optional Ceph RGW S3 cache bucket created by the project chart's s3Cache
+    # option (ConfigMap and Secret both named ci-s3-cache in the project namespace).
+    - name: ci-s3-cache-config
+      configMap:
+        name: ci-s3-cache
+        optional: true
+    - name: ci-s3-cache-secret
+      secret:
+        secretName: ci-s3-cache
+        optional: true
     # What dind.sh writes for kind nodes to mount, and ci-kind-config (see
     # above).
     - name: ci-kind
@@ -199,6 +209,12 @@ spec:
         # ci-kind-config (see the top of this file).
         - name: yq
           mountPath: /opt/ci-kind/yq
+          readOnly: true
+        - name: ci-s3-cache-config
+          mountPath: /var/run/ci-s3-cache/config
+          readOnly: true
+        - name: ci-s3-cache-secret
+          mountPath: /var/run/ci-s3-cache/secret
           readOnly: true
       computeResources:
         requests:
@@ -250,6 +266,12 @@ spec:
           readOnly: true
         - name: yq
           mountPath: /opt/ci-kind/yq
+          readOnly: true
+        - name: ci-s3-cache-config
+          mountPath: /var/run/ci-s3-cache/config
+          readOnly: true
+        - name: ci-s3-cache-secret
+          mountPath: /var/run/ci-s3-cache/secret
           readOnly: true
       script: |
         #!/bin/sh
