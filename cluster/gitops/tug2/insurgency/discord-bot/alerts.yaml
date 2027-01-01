@@ -34,18 +34,11 @@ spec:
               missing every message. Check its logs and the gateway egress
               (*.discord.gg) in its network policy; a reset bot token also does this.
 
-        # Spend is estimated from the billed token counts at Claude Haiku 5.5 prices
-        # (USD per million tokens: input 0.10, cache read 0.01, cache write 0.125,
-        # output 0.50), the same defaults as the dashboard. Update the prices here if
-        # LLM_MODEL changes.
+        # Spend is estimated by the bot from billed token counts and the
+        # models.dev pricing catalog (discordbot_model_cost_usd_total).
         - alert: DiscordBotSpendBurst
           expr: |
-            (
-                sum(increase(discordbot_model_tokens_total{namespace="tug2", type="input"}[1h])) * 0.10
-              + sum(increase(discordbot_model_tokens_total{namespace="tug2", type="cache_read"}[1h])) * 0.01
-              + sum(increase(discordbot_model_tokens_total{namespace="tug2", type="cache_write"}[1h])) * 0.125
-              + sum(increase(discordbot_model_tokens_total{namespace="tug2", type="output"}[1h])) * 0.50
-            ) / 1e6 > 0.50
+            sum(increase(discordbot_model_cost_usd_total{namespace="tug2"}[1h])) > 0.50
           labels:
             severity: warning
           annotations:
@@ -58,12 +51,7 @@ spec:
 
         - alert: DiscordBotDailySpendHigh
           expr: |
-            (
-                sum(increase(discordbot_model_tokens_total{namespace="tug2", type="input"}[24h])) * 0.10
-              + sum(increase(discordbot_model_tokens_total{namespace="tug2", type="cache_read"}[24h])) * 0.01
-              + sum(increase(discordbot_model_tokens_total{namespace="tug2", type="cache_write"}[24h])) * 0.125
-              + sum(increase(discordbot_model_tokens_total{namespace="tug2", type="output"}[24h])) * 0.50
-            ) / 1e6 > 2
+            sum(increase(discordbot_model_cost_usd_total{namespace="tug2"}[24h])) > 2
           labels:
             severity: warning
           annotations:
