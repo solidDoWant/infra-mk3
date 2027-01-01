@@ -26,7 +26,7 @@
 # `.sha256`).
 let
   # renovate: datasource=docker depName=public.ecr.aws/gravitational/teleport-distroless
-  version = "18.11.18";
+  version = "18.12.0";
   hash = "sha256-9iVfQUrZX3pk+FW5DB+8nVrLJLYH4zy5SvXjQnFyJ8w=";
 in
 {
