@@ -1,0 +1,14 @@
+---
+apiVersion: resources.teleport.dev/v2
+kind: TeleportProvisionToken
+metadata:
+  name: nixos-claude-01
+spec:
+  roles:
+    - Node
+  join_method: tpm
+  tpm:
+    allow:
+      - description: nixos-claude-01
+        # Pulled from `teleport tpm identify` on the node
+        ek_public_hash: b2c6e4cb03591787bafb2eb227a93d242e4158a7fac0bb58437db0ea883c03fe
