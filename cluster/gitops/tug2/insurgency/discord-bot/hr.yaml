@@ -28,20 +28,16 @@ spec:
         # no state worth protecting, so there is no PDB.
         replicas: 1
         strategy: Recreate
-        # The Claude API trusts this service account's tokens (workload identity
-        # federation), so the bot needs no API key.
-        serviceAccount:
-          identifier: discord-bot
         containers:
           app:
             image:
               repository: harbor.${SECRET_PUBLIC_DOMAIN_NAME}/tug2/discord-bot
-              tag: 0.0.32@sha256:3b65fc7d092e3ba17926d2692f57ac709630d915daa03bb1efa56349b5c722e1
+              tag: 0.0.33@sha256:eb715086879261a54d09ce154f16b59360b68da7879dc683b20b6aac17b09001
             env:
-              # Claude Sonnet 5.5 at medium effort (the bot's default is Claude Haiku 5.5 at low): Haiku
-              # often ignored the reply rules (how to write names, no tool names or internals, no
-              # retracting earlier answers). About 20x Haiku's per-token price.
-              LLM_MODEL: claude-sonnet-5-5
+              # Google Gemini Helium at medium effort. GEMINI_API_KEY comes from
+              # the discord-bot secret.
+              LLM_PROVIDER: gemini
+              LLM_MODEL: gemini-helium
               LLM_EFFORT: medium
               HEALTH_ADDR: ":8080"
               METRICS_ADDR: ":9090"
@@ -105,14 +101,6 @@ spec:
               # there (granted by each game server's discord_bot_grants.sql).
               LOADOUT_DB_URL: postgres:///sourcemod-loadoutsaver
               GITHUB_REPO: solidDoWant/tug2
-              # Claude API access through workload identity federation: the SDK swaps
-              # the projected service account token below for a short-lived API token.
-              # The federation rule (Claude Console) trusts this cluster's API server as
-              # an issuer (inline JWKS, since the issuer URL is cluster-internal) and
-              # matches sub=system:serviceaccount:tug2:discord-bot. If the cluster's
-              # service account signing key changes, update the issuer's keys there.
-              # The rule, organization and service account IDs come from the secret.
-              ANTHROPIC_IDENTITY_TOKEN_FILE: /var/run/secrets/anthropic.com/token
               # The per-round player traces (backend/traces), for map_playback's movement,
               # through the internal gateway like mapgen's workers (netpol.yaml).
               TRACE_S3_ENDPOINT: https://s3.${SECRET_PUBLIC_DOMAIN_NAME}
@@ -132,7 +120,7 @@ spec:
               - name: metrics
                 containerPort: &metrics_port 9090
             probes:
-              # The health server only listens once the Claude API check and the
+              # The health server only listens once the LLM API check and the
               # Discord login finish (~1-2s after start), so hold the other probes
               # until it answers instead of logging connection-refused failures.
               startup:
@@ -195,24 +183,7 @@ spec:
         options:
           - name: ndots
             value: "1"
-    serviceAccount:
-      discord-bot: {}
     persistence:
-      # Projected token for the Claude API token exchange. 600s is the shortest
-      # lifetime Kubernetes allows; the kubelet replaces the file at 80% of it, so
-      # each exchange (Anthropic accepts each token's jti only once) gets a new one.
-      anthropic-token:
-        type: custom
-        volumeSpec:
-          projected:
-            sources:
-              - serviceAccountToken:
-                  path: token
-                  expirationSeconds: 600
-                  audience: https://api.anthropic.com
-        globalMounts:
-          - path: /var/run/secrets/anthropic.com
-            readOnly: true
       # Postgres client cert (CN=discord-bot) issued by the postgres chart. It rotates
       # hourly; the bot re-reads it from disk, so no restart is needed.
       postgres-user-cert:
