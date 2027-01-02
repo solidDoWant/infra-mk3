@@ -1,0 +1,150 @@
+---
+# mcmaster: search McMaster-Carr's catalog, with specs and package prices.
+# Search only: McMaster refuses its per-part endpoints to automated clients,
+# so there is no part lookup, stock or CAD.
+# https://github.com/solidDoWant/mcp-servers/tree/master/packaged/mcmaster
+#
+# McMaster's terms restrict automated access, and the server presents itself
+# as desktop Chrome, so McMaster may block this connection's address.
+#
+# No `scope`: the server uses no account and reads only public data, so
+# toolgate runs one shared instance for everyone. That also keeps every call
+# within the server's one request a second.
+apiVersion: toolgate.soliddowant.dev/v1alpha1
+kind: MCPServerTemplate
+metadata:
+  name: mcmaster
+spec:
+  description: >-
+    Search McMaster-Carr's catalog of industrial hardware, materials and tools:
+    part numbers, specs, package prices and product page links, with spec
+    filters. No single-part lookup, stock or CAD files. The first call after a
+    while takes up to a minute.
+  idleStop: 2h
+  # Stateless: replace running instances as soon as the template changes.
+  updatePolicy:
+    mode: immediate
+  startTimeout: 5m
+  access:
+    users:
+      - "*"
+    environments: any
+  # MCP is served at the default path, /mcp.
+  # Gateway cache of read-only results, shared by everyone.
+  tools:
+    search:
+      cache:
+        ttl: 1h
+        normalize:
+          query: [trim, lowercase, collapseSpace]
+    get_filters:
+      cache:
+        ttl: 24h
+        normalize:
+          query: [trim, lowercase, collapseSpace]
+  endpoint:
+    service: mcmaster
+    port: 8080
+  resources:
+    - apiVersion: v1
+      kind: Pod
+      metadata:
+        name: mcmaster
+        labels:
+          app: mcmaster-mcp
+        annotations:
+          # k8tz's timezone mounts break container creation under kata on
+          # Debian-based images.
+          k8tz.io/inject: "false"
+      spec:
+        # VM isolation: a headless Chromium runs McMaster's JavaScript, with
+        # Chromium's own sandbox off.
+        runtimeClassName: kata
+        automountServiceAccountToken: false
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 65532
+          runAsGroup: 65532
+          fsGroup: 65532
+          seccompProfile:
+            type: RuntimeDefault
+        containers:
+          - name: server
+            image: ghcr.io/soliddowant/mcp-mcmaster:0.1.0@sha256:43d20b228def8e1e780014edf7543d9691ef2e3f2250cd2ce111f39c3e6e371d
+            ports:
+              - name: http
+                containerPort: 8080
+            readinessProbe:
+              httpGet:
+                path: /healthz
+                port: http
+              periodSeconds: 10
+            resources:
+              requests:
+                cpu: 50m
+                memory: 1Gi
+              limits:
+                memory: 1Gi
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop:
+                  - ALL
+            volumeMounts:
+              # Session cookies and the browser's temporary files.
+              - name: tmp
+                mountPath: /tmp
+        volumes:
+          - name: tmp
+            emptyDir:
+              sizeLimit: 512Mi
+    - apiVersion: v1
+      kind: Service
+      metadata:
+        name: mcmaster
+      spec:
+        selector:
+          app: mcmaster-mcp
+        ports:
+          - name: http
+            port: 8080
+            targetPort: http
+    # toolgate's own policy in the instance namespace admits only the gateway
+    # and DNS. This adds the egress the server needs.
+    - apiVersion: cilium.io/v2
+      kind: CiliumNetworkPolicy
+      metadata:
+        name: mcmaster-mcp
+      spec:
+        endpointSelector:
+          matchLabels:
+            app: mcmaster-mcp
+        egress:
+          - toEndpoints:
+              - matchLabels:
+                  io.kubernetes.pod.namespace: networking
+                  endpoints.netpols.home.arpa/cluster-dns: "true"
+            toPorts:
+              - ports:
+                  - port: "53"
+                    protocol: UDP
+                  - port: "53"
+                    protocol: TCP
+                rules:
+                  dns:
+                    - matchPattern: "*"
+          - toFQDNs:
+              - matchName: www.mcmaster.com
+            toPorts:
+              - ports:
+                  - port: "443"
+                    protocol: TCP
+        ingress:
+          # Kubelet readiness probe
+          - fromEntities:
+              - host
+            toPorts:
+              - ports:
+                  - port: "8080"
+                    protocol: TCP
