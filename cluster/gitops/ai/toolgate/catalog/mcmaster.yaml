@@ -1,7 +1,7 @@
 ---
-# mcmaster: search McMaster-Carr's catalog, with specs and package prices.
-# Search only: McMaster refuses its per-part endpoints to automated clients,
-# so there is no part lookup, stock or CAD.
+# mcmaster: search McMaster-Carr's catalog and look up part details (specs,
+# images, 2D dimensional diagrams, available CAD formats, and pricing/stock
+# when McMaster serves them).
 # https://github.com/solidDoWant/mcp-servers/tree/master/packaged/mcmaster
 #
 # McMaster's terms restrict automated access, and the server presents itself
@@ -16,10 +16,12 @@ metadata:
   name: mcmaster
 spec:
   description: >-
-    Search McMaster-Carr's catalog of industrial hardware, materials and tools:
-    part numbers, specs, package prices and product page links, with spec
-    filters. No single-part lookup, stock or CAD files. The first call after a
-    while takes up to a minute.
+    Search McMaster-Carr's catalog of industrial hardware, materials and tools
+    and look up part details: specs, package prices, product images, 2D
+    dimensional diagram GIFs, available 2D/3D CAD formats, and product page
+    links, with spec filters. Direct CAD downloads and live stock/price breaks
+    may be refused with HTTP 403 by McMaster's bot check. The first call after
+    a while takes up to a minute.
   idleStop: 2h
   # Stateless: replace running instances as soon as the template changes.
   updatePolicy:
@@ -42,6 +44,11 @@ spec:
         ttl: 24h
         normalize:
           query: [trim, lowercase, collapseSpace]
+    get_part:
+      cache:
+        ttl: 1h
+        normalize:
+          part_number: [trim]
   endpoint:
     service: mcmaster
     port: 8080
@@ -70,7 +77,7 @@ spec:
             type: RuntimeDefault
         containers:
           - name: server
-            image: ghcr.io/soliddowant/mcp-mcmaster:0.1.1@sha256:b3417168df18dc8f5d5e8988d51891c8e4033c6ebea53c95d848e8dcb9453d7b
+            image: ghcr.io/soliddowant/mcp-mcmaster:0.2.0@sha256:5afc5c9ff96354a308d95bec11fff870d6fc0a33d1348514ac0e40ce19195d52
             ports:
               - name: http
                 containerPort: 8080
